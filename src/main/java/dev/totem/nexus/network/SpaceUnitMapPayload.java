@@ -26,15 +26,19 @@ public record SpaceUnitMapPayload(
         TeleportInterfaceType interfaceType,
         int mapId,
         List<Entry> entries,
-        MaterialSummary sourceMaterial)
+        MaterialSummary sourceMaterial,
+        List<TargetRoute> routes)
         implements CustomPacketPayload {
     public static final Type<SpaceUnitMapPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath("totem", "nexus/space_unit_map"));
     public static final int MAX_ENTRIES = 128;
+    public static final int MAX_ROUTE_SUMMARIES = MAX_ENTRIES;
+    public static final int MAX_ROUTE_SUMMARY_BYTES =
+            MAX_ROUTE_SUMMARIES * NexusTeleportRouteSummary.MAX_ENCODED_BYTES;
     /** Sentinel used by management-only interfaces, which never carry a vanilla map identity. */
     public static final int NO_MAP_ID = -1;
     /** Bump whenever the bounded semantic wire layout changes. */
-    public static final int FORMAT_VERSION = 3;
+    public static final int FORMAT_VERSION = 4;
     public static final int MAX_CATALYST_BLOCKS_PER_ENDPOINT = 10_640;
     public static final int MAX_BASE_AMETHYST_COST = 64;
 
@@ -56,6 +60,29 @@ public record SpaceUnitMapPayload(
         }
         entries = List.copyOf(entries);
         sourceMaterial = sourceMaterial == null ? MaterialSummary.EMPTY : sourceMaterial;
+        if (routes == null || routes.size() > MAX_ROUTE_SUMMARIES) {
+            throw new IllegalArgumentException("Space Unit route summaries exceed the target limit");
+        }
+        Map<UUID, Entry> authorizedTargets = new LinkedHashMap<>();
+        entries.forEach(entry -> authorizedTargets.put(entry.id(), entry));
+        Map<UUID, TargetRoute> uniqueRoutes = new LinkedHashMap<>();
+        for (TargetRoute route : routes) {
+            if (route == null || !authorizedTargets.containsKey(route.targetUnitId())) {
+                throw new IllegalArgumentException("Route summary target is not an authorized map entry");
+            }
+            if (uniqueRoutes.putIfAbsent(route.targetUnitId(), route) != null) {
+                throw new IllegalArgumentException("Duplicate route summary target");
+            }
+        }
+        routes = List.copyOf(uniqueRoutes.values());
+    }
+
+    public SpaceUnitMapPayload(
+            UUID sourceUnitId, String sourceType, String sourceName, String sourceDimension,
+            int sourceX, int sourceY, int sourceZ, TeleportInterfaceType interfaceType, int mapId,
+            List<Entry> entries, MaterialSummary sourceMaterial) {
+        this(sourceUnitId, sourceType, sourceName, sourceDimension, sourceX, sourceY, sourceZ,
+                interfaceType, mapId, entries, sourceMaterial, List.of());
     }
 
     public SpaceUnitMapPayload(
@@ -63,7 +90,22 @@ public record SpaceUnitMapPayload(
             int sourceX, int sourceY, int sourceZ, TeleportInterfaceType interfaceType, int mapId,
             List<Entry> entries) {
         this(sourceUnitId, sourceType, sourceName, sourceDimension, sourceX, sourceY, sourceZ,
-                interfaceType, mapId, entries, MaterialSummary.EMPTY);
+                interfaceType, mapId, entries, MaterialSummary.EMPTY, List.of());
+    }
+
+    public SpaceUnitMapPayload withRoutes(List<TargetRoute> nextRoutes) {
+        return new SpaceUnitMapPayload(
+                sourceUnitId, sourceType, sourceName, sourceDimension,
+                sourceX, sourceY, sourceZ, interfaceType, mapId,
+                entries, sourceMaterial, nextRoutes);
+    }
+
+    public record TargetRoute(UUID targetUnitId, NexusTeleportRouteSummary summary) {
+        public TargetRoute {
+            if (targetUnitId == null || summary == null || !summary.available()) {
+                throw new IllegalArgumentException("Target route requires an available authorized summary");
+            }
+        }
     }
 
     public record Entry(
@@ -344,6 +386,7 @@ public record SpaceUnitMapPayload(
                         buf.writeInt(payload.mapId());
                         writeMaterialSummary(buf, payload.sourceMaterial());
                         writeEntries(buf, payload.entries());
+                        writeRoutes(buf, payload.routes());
                     },
                     SpaceUnitMapPayload::readPayload
             );
@@ -364,10 +407,31 @@ public record SpaceUnitMapPayload(
         int mapId = buf.readInt();
         MaterialSummary sourceMaterial = readMaterialSummary(buf);
         List<Entry> entries = readEntries(buf);
+        List<TargetRoute> routes = readRoutes(buf);
         return new SpaceUnitMapPayload(
                 sourceUnitId, sourceType, sourceName, sourceDimension, sourceX, sourceY, sourceZ,
-                interfaceType, mapId, entries, sourceMaterial
+                interfaceType, mapId, entries, sourceMaterial, routes
         );
+    }
+
+    private static void writeRoutes(FriendlyByteBuf buf, List<TargetRoute> routes) {
+        buf.writeInt(routes.size());
+        for (TargetRoute route : routes) {
+            buf.writeUUID(route.targetUnitId());
+            NexusTeleportRouteSummary.CODEC.encode(buf, route.summary());
+        }
+    }
+
+    private static List<TargetRoute> readRoutes(FriendlyByteBuf buf) {
+        int size = buf.readInt();
+        if (size < 0 || size > MAX_ROUTE_SUMMARIES) {
+            throw new DecoderException("Space Unit route summary count out of range: " + size);
+        }
+        List<TargetRoute> routes = new ArrayList<>(size);
+        for (int index = 0; index < size; index++) {
+            routes.add(new TargetRoute(buf.readUUID(), NexusTeleportRouteSummary.CODEC.decode(buf)));
+        }
+        return routes;
     }
 
     private static void writeEntries(FriendlyByteBuf buf, List<Entry> entries) {

@@ -518,6 +518,39 @@ public final class TeleportArrayMaterialScanGameTest {
     }
 
     @GameTest(maxTicks = 30)
+    public void rescanningRefreshesPersistedRelativeStructureGeometry(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(LODESTONE);
+        UUID unitId = UUID.randomUUID();
+        NexusSpaceUnitSavedData units = units(level);
+        level.setBlockAndUpdate(origin, Blocks.LODESTONE.defaultBlockState());
+        level.setBlockAndUpdate(origin.east(), Blocks.IRON_BLOCK.defaultBlockState());
+        units.put(lodestone(unitId, level, origin, UUID.randomUUID(), SpaceUnitVisibility.PRIVATE));
+
+        SpaceStructureSnapshot first = units.rescanLodestone(level, unitId)
+                .orElseThrow(() -> helper.assertionException("Initial geometry rescan failed"))
+                .structure();
+        if (first.geometrySnapshotStale()
+                || first.geometry().cells().stream().noneMatch(cell -> cell.dx() == 1 && cell.dy() == 0 && cell.dz() == 0)) {
+            helper.fail("Initial rescan did not persist the east structural cell");
+            return;
+        }
+
+        level.setBlockAndUpdate(origin.east(), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(origin.west(), Blocks.GOLD_BLOCK.defaultBlockState());
+        SpaceStructureSnapshot refreshed = units.rescanLodestone(level, unitId)
+                .orElseThrow(() -> helper.assertionException("Updated geometry rescan failed"))
+                .structure();
+        if (refreshed.geometrySnapshotStale()
+                || refreshed.geometry().cells().stream().anyMatch(cell -> cell.dx() == 1 && cell.dy() == 0 && cell.dz() == 0)
+                || refreshed.geometry().cells().stream().noneMatch(cell -> cell.dx() == -1 && cell.dy() == 0 && cell.dz() == 0)) {
+            helper.fail("Rescan did not replace stale relative structure geometry");
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(maxTicks = 30)
     public void buildSitesMoveBetweenExactSetsAndExpansionRevealsNewSites(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(LODESTONE);

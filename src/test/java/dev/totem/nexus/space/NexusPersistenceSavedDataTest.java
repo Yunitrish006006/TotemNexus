@@ -118,6 +118,33 @@ class NexusPersistenceSavedDataTest {
         assertTrue(restoredRecord.structure().materialSnapshotStale());
     }
 
+    @Test
+    void lodestoneGeometrySurvivesSavedDataCodecRoundTrip() {
+        UUID id = UUID.fromString("00000000-0000-0000-0000-000000000051");
+        UUID owner = UUID.fromString("00000000-0000-0000-0000-000000000052");
+        BlockPos origin = new BlockPos(8, 70, 8);
+        SpaceStructureSnapshot.GeometryState geometry = SpaceStructureSnapshot.GeometryState.capture(
+                origin,
+                java.util.List.of(origin.east(), origin.above(2)),
+                position -> position.equals(origin.east()) ? 2 : 5);
+        SpaceStructureSnapshot structure = new SpaceStructureSnapshot(
+                1, 1, 1, 0, 1, 0, 2, 0,
+                SpaceStructureSnapshot.MaterialState.EMPTY,
+                geometry);
+        NexusSpaceUnitSavedData data = new NexusSpaceUnitSavedData();
+        data.put(new NexusSpaceUnitRecord(
+                id, SpaceUnitType.LODESTONE, Level.OVERWORLD, origin, owner, "Geometry",
+                SpaceUnitVisibility.PRIVATE, SpaceUnitStatus.ACTIVE, Set.of(), Set.of(), structure, 1, 2));
+
+        JsonObject encoded = NexusSpaceUnitSavedData.CODEC.encodeStart(JsonOps.INSTANCE, data)
+                .getOrThrow(IllegalArgumentException::new).getAsJsonObject();
+        NexusSpaceUnitSavedData restored = NexusSpaceUnitSavedData.CODEC.parse(JsonOps.INSTANCE, encoded)
+                .getOrThrow(IllegalArgumentException::new);
+
+        assertEquals(geometry, restored.get(id).orElseThrow().structure().geometry());
+        assertFalse(restored.get(id).orElseThrow().structure().geometrySnapshotStale());
+    }
+
     private static NexusSpaceUnitRecord deathNode(UUID id, UUID owner, BlockPos pos, UUID backpackId) {
         return new NexusSpaceUnitRecord(
                 id,

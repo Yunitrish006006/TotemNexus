@@ -19,6 +19,7 @@ public final class TeleportRouteReservationStore {
 
     private final Map<UUID, Map<UUID, Long>> reservationsByEndpoint = new HashMap<>();
     private final Map<UUID, Map<UUID, Endpoint>> endpointsByReservation = new HashMap<>();
+    private long revision;
 
     /** Endpoint identity is a registered lodestone Space Unit ID. */
     public record Endpoint(UUID unitId, int slots, int recoveryTicks) {
@@ -72,6 +73,7 @@ public final class TeleportRouteReservationStore {
                     .computeIfAbsent(endpointId, ignored -> new HashMap<>())
                     .put(reservationId, ACTIVE_UNTIL_RELEASED);
         }
+        revision++;
         return true;
     }
 
@@ -84,6 +86,7 @@ public final class TeleportRouteReservationStore {
         for (UUID endpointId : endpoints.keySet()) {
             removeEndpointReservation(endpointId, reservationId);
         }
+        revision++;
         return true;
     }
 
@@ -99,18 +102,21 @@ public final class TeleportRouteReservationStore {
                 reservations.put(reservationId, safeReleaseTime(gameTime, endpoint.recoveryTicks()));
             }
         }
+        revision++;
         return true;
     }
 
     /** Removes completed cooldowns. This is safe to call every server tick. */
     public void expire(long gameTime) {
         Set<UUID> finished = new LinkedHashSet<>();
+        boolean[] changed = {false};
         for (Map.Entry<UUID, Map<UUID, Long>> endpointEntry : this.reservationsByEndpoint.entrySet()) {
             endpointEntry.getValue().entrySet().removeIf(reservation -> {
                 boolean expired = reservation.getValue() != ACTIVE_UNTIL_RELEASED
                         && reservation.getValue() <= gameTime;
                 if (expired) {
                     finished.add(reservation.getKey());
+                    changed[0] = true;
                 }
                 return expired;
             });
@@ -123,11 +129,23 @@ public final class TeleportRouteReservationStore {
                 this.endpointsByReservation.remove(reservationId);
             }
         }
+        if (changed[0]) revision++;
     }
 
     public int reservedSlotCount(UUID endpointId) {
         Map<UUID, Long> reservations = this.reservationsByEndpoint.get(endpointId);
         return reservations == null ? 0 : reservations.size();
+    }
+
+    int reservedSlotCountExcluding(UUID endpointId, UUID reservationId) {
+        Map<UUID, Long> reservations = this.reservationsByEndpoint.get(endpointId);
+        if (reservations == null) return 0;
+        return reservations.size() - (reservationId != null && reservations.containsKey(reservationId) ? 1 : 0);
+    }
+
+    /** Monotonic server-thread token for quote invalidation; it is not persisted. */
+    long revision() {
+        return revision;
     }
 
     public boolean contains(UUID reservationId) {
@@ -177,6 +195,7 @@ public final class TeleportRouteReservationStore {
 
     /** Reservation state is intentionally ephemeral and must not survive a restart. */
     public void clear() {
+        if (!this.reservationsByEndpoint.isEmpty() || !this.endpointsByReservation.isEmpty()) revision++;
         this.reservationsByEndpoint.clear();
         this.endpointsByReservation.clear();
     }

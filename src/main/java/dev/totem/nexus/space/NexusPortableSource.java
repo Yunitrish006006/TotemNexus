@@ -56,7 +56,7 @@ final class NexusPortableSource {
         var structure = array.map(NexusSpaceUnitRecord::structure).orElse(SpaceStructureSnapshot.EMPTY);
         var snapshot = new SpaceStructureSnapshot(structure.completeness(), structure.symmetry(), stability(array),
                 structure.interference(), structure.environmentStability(), structure.wear(), structure.tier(),
-                structure.amethystCatalystBlocks(), structure.material());
+                structure.amethystCatalystBlocks(), structure.material(), structure.geometry());
         return new NexusSpaceUnitRecord(player.getUUID(), SpaceUnitType.PLAYER, player.level().dimension(),
                 player.blockPosition(), player.getUUID(), player.getName().getString(), SpaceUnitVisibility.PRIVATE,
                 SpaceUnitStatus.ACTIVE, Set.of(), Set.of(), snapshot, 0, 0);

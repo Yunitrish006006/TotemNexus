@@ -35,7 +35,7 @@ public final class NexusObserverScreenProvider implements ObserverScreenProvider
     private static final String PLAYER_MARKER_ROTATION = "player_marker_rotation";
 
     @Override public String familyId() { return "nexus"; }
-    @Override public int protocolVersion() { return 6; }
+    @Override public int protocolVersion() { return 7; }
     @Override public Set<String> variants() { return VARIANTS; }
 
     @Override public Optional<ObserverScreenSnapshot> capture(Screen screen, long sequence) {

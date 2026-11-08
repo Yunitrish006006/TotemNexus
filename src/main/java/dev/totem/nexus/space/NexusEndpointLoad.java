@@ -7,7 +7,7 @@ import net.minecraft.world.level.ChunkPos;
 import java.util.concurrent.CompletableFuture;
 
 /** A request-owned loading ticket covering the bounded five-block structure scan. */
-final class NexusEndpointLoad implements AutoCloseable {
+final class NexusEndpointLoad implements NexusTeleportRouteEndpointLoadManager.Ticket {
     private final TicketType TYPE = new TicketType(0, TicketType.FLAG_LOADING);
     private final ServerLevel level;
     private final ChunkPos chunk;
@@ -21,9 +21,9 @@ final class NexusEndpointLoad implements AutoCloseable {
         deadline = now + 200;
         future = level.getChunkSource().addTicketAndLoadWithRadius(TYPE, chunk, 1);
     }
-    boolean ready() { return !closed && future.isDone() && !future.isCompletedExceptionally()
+    @Override public boolean ready() { return !closed && future.isDone() && !future.isCompletedExceptionally()
             && loaded(level, chunk); }
-    boolean failed(long now) {
+    @Override public boolean failed(long now) {
         if (ready() && readyAt < 0) readyAt = now;
         return future.isCompletedExceptionally() || (!ready() && now >= deadline);
     }

@@ -42,6 +42,16 @@ public final class NexusGameplayAuthority implements NexusTeleportAuthority {
     }
 
     @Override
+    public void sendRoute(ServerPlayer player, String sourceType, UUID sourceUnitId, UUID targetUnitId) {
+        NexusSpaceUnitAuthority.sendTeleportRoute(player, sourceType, sourceUnitId, targetUnitId);
+    }
+
+    @Override
+    public void acceptRoute(ServerPlayer player, UUID targetUnitId, String routeFingerprint) {
+        NexusSpaceUnitAuthority.acceptTeleportRoute(player, targetUnitId, routeFingerprint);
+    }
+
+    @Override
     public void sendFriends(ServerPlayer player) {
         NexusSpaceUnitAuthority.sendFriendList(player);
     }

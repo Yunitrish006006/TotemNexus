@@ -6,6 +6,8 @@ import dev.totem.core.api.v1.event.TotemEventBus;
 import dev.totem.nexus.network.SpaceUnitFriendsPayload;
 import dev.totem.nexus.network.SpaceUnitMapPayload;
 import dev.totem.nexus.network.SpaceUnitRegistrationPreviewPayload;
+import dev.totem.nexus.network.NexusTeleportRoutePayload;
+import dev.totem.nexus.network.NexusTeleportRouteSummary;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -56,6 +58,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 public final class NexusSpaceUnitAuthority {
     private static final Logger LOGGER = LoggerFactory.getLogger("totem-nexus");
@@ -81,6 +85,10 @@ public final class NexusSpaceUnitAuthority {
     private static final Map<UUID, LandingSearchSession> landingSearchSessions = new HashMap<>();
     private static final Map<UUID, NexusEndpointLoad> endpointLoads = new HashMap<>();
     private static final TeleportRouteReservationStore routeReservations = new TeleportRouteReservationStore();
+    private static final NexusTeleportRouteSessionStore routeSessions = new NexusTeleportRouteSessionStore();
+    private static final NexusTeleportRouteEndpointLoadManager routeEndpointLoads =
+            new NexusTeleportRouteEndpointLoadManager();
+    private static final Map<UUID, RoutedCommitPending> routedCommitPending = new HashMap<>();
     private static final Map<UUID, TeleportInterfaceContext> teleportInterfaceContexts = new HashMap<>();
     private static final Map<UUID, Long> mapPageRequestTicks = new HashMap<>();
     private static final Map<UUID, PendingLodestoneRegistration> pendingLodestoneRegistrations = new HashMap<>();
@@ -212,6 +220,7 @@ public final class NexusSpaceUnitAuthority {
         ServerPlayConnectionEvents.DISCONNECT.register((listener, server) -> {
             UUID playerId = listener.getPlayer().getUUID();
             teleportSessions.remove(playerId);
+            routeSessions.cancel(playerId);
             releaseRoute(playerId);
             closeLandingSearch(playerId);
             teleportInterfaceContexts.remove(playerId);
@@ -316,6 +325,183 @@ public final class NexusSpaceUnitAuthority {
         });
     }
 
+    public static void sendTeleportRoute(
+            ServerPlayer player, String sourceType, UUID sourceUnitId, UUID targetUnitId) {
+        if (!ServerPlayNetworking.canSend(player, NexusTeleportRoutePayload.TYPE)) {
+            return;
+        }
+        AtomicBoolean replied = new AtomicBoolean();
+        Consumer<Optional<NexusTeleportRouteSummary>> reply = summary -> {
+            if (replied.compareAndSet(false, true)) {
+                ServerPlayNetworking.send(player, new NexusTeleportRoutePayload(
+                        sourceType, sourceUnitId, targetUnitId,
+                        summary.orElse(NexusTeleportRouteSummary.UNAVAILABLE)));
+            }
+        };
+        if (!queueTeleportRouteQuote(player, sourceType, sourceUnitId, targetUnitId, reply)) {
+            reply.accept(Optional.empty());
+        }
+    }
+
+    static boolean queueTeleportRouteQuote(
+            ServerPlayer player,
+            String sourceType,
+            UUID sourceUnitId,
+            UUID targetUnitId,
+            Consumer<Optional<NexusTeleportRouteSummary>> completion) {
+        Optional<TeleportInterfaceContext> context = requireInterfaceContext(
+                player, sourceType, sourceUnitId, false);
+        if (context.isEmpty() || targetUnitId == null || targetUnitId.equals(sourceUnitId)
+                || hasActiveTeleportSession(player.getUUID()) || completion == null) {
+            return false;
+        }
+        routeSessions.cancel(player.getUUID());
+        boolean queued = NexusTeleportRouteQuoteAuthority.submit(
+                player, context.orElseThrow(), targetUnitId, result -> {
+                    if (requireInterfaceContext(player, sourceType, sourceUnitId, false).isEmpty()) {
+                        routeSessions.cancel(player.getUUID());
+                        completion.accept(Optional.empty());
+                        return;
+                    }
+                    if (result.isEmpty()) {
+                        routeSessions.cancel(player.getUUID());
+                        completion.accept(Optional.empty());
+                        return;
+                    }
+                    NexusTeleportRouteQuoteAuthority.QuotedRoute quoted = result.orElseThrow();
+                    NexusTeleportRouteSessionStore.PendingQuote pending = routeSessions.publish(
+                            player.getUUID(), targetUnitId, quoted.binding());
+                    if (!pending.fingerprint().securelyEquals(quoted.fingerprint())) {
+                        routeSessions.cancel(player.getUUID());
+                        completion.accept(Optional.empty());
+                        return;
+                    }
+                    completion.accept(Optional.of(quoted.summary()));
+                });
+        if (!queued) routeSessions.cancel(player.getUUID());
+        return queued;
+    }
+
+    public static void acceptTeleportRoute(
+            ServerPlayer player, UUID targetUnitId, String routeFingerprint) {
+        if (player == null || targetUnitId == null || routeFingerprint == null) return;
+        if (hasActiveTeleportSession(player.getUUID())) return;
+        Optional<TeleportInterfaceContext> context = currentInterfaceContext(player);
+        if (context.isEmpty()) {
+            routeSessions.cancel(player.getUUID());
+            return;
+        }
+        NexusTeleportRouteFingerprint submitted = new NexusTeleportRouteFingerprint(routeFingerprint);
+        Consumer<Optional<NexusTeleportRouteQuoteAuthority.QuotedRoute>> completion = onceRouteCompletion(result -> {
+            if (result.isEmpty()) {
+                routeSessions.cancel(player.getUUID());
+                notify(player, Component.translatable(
+                        "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+                return;
+            }
+            NexusTeleportRouteQuoteAuthority.QuotedRoute quoted = result.orElseThrow();
+            NexusTeleportRouteSessionStore.Acceptance acceptance = routeSessions.accept(
+                    player.getUUID(),
+                    targetUnitId,
+                    submitted,
+                    player.level().getGameTime(),
+                    quoted::binding);
+            if (acceptance.status() != NexusTeleportRouteSessionStore.Status.ACCEPTED) {
+                notify(player, Component.translatable(
+                        "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+                return;
+            }
+            startAcceptedRoute(player, context.orElseThrow(), acceptance.session().orElseThrow());
+        });
+        boolean queued = NexusTeleportRouteQuoteAuthority.submit(
+                player, context.orElseThrow(), targetUnitId, completion);
+        if (!queued) completion.accept(Optional.empty());
+    }
+
+    static <T> Consumer<T> onceRouteCompletion(Consumer<T> completion) {
+        AtomicBoolean completed = new AtomicBoolean();
+        return value -> {
+            if (completed.compareAndSet(false, true)) completion.accept(value);
+        };
+    }
+
+    private static void startAcceptedRoute(
+            ServerPlayer player,
+            TeleportInterfaceContext context,
+            NexusTeleportRouteSessionStore.AcceptedSession accepted) {
+        NexusRecoveryGrace.cancel(player);
+        teleportSessions.remove(player.getUUID());
+        closeLandingSearch(player.getUUID());
+        releaseTravelResources(player.getUUID());
+
+        if (requireInterfaceContext(player, context.sourceType(), context.sourceId(), false).isEmpty()) {
+            routeSessions.cancel(player.getUUID());
+            return;
+        }
+        NexusTeleportRoute route = accepted.binding().route();
+        NexusTeleportRoute.Node finalNode = route.nodes().getLast();
+        Optional<TeleportTarget> target = resolveTeleportTarget(player, finalNode.id(), true, false);
+        if (target.isEmpty() || target.get().type() != finalNode.type()
+                || !target.get().dimension().equals(finalNode.dimension())
+                || !target.get().pos().equals(finalNode.pos())) {
+            routeSessions.cancel(player.getUUID());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+            return;
+        }
+
+        long gameTime = player.level().getGameTime();
+        boolean started = NexusTeleportRouteReservationOrchestrator.start(
+                routeReservations,
+                player.getUUID(),
+                route,
+                node -> routeReservationEndpoint(player, node),
+                gameTime,
+                () -> {
+                    NexusTeleportRouteEndpointLoadManager.AcquireStatus loadStatus =
+                            routeEndpointLoads.acquireAccepted(
+                                    accepted,
+                                    gameTime,
+                                    NexusTeleportRouteEndpointLoadManager.serverFactory(
+                                            player.level().getServer()));
+                    if (loadStatus != NexusTeleportRouteEndpointLoadManager.AcquireStatus.ACQUIRED) {
+                        return false;
+                    }
+                    int prepareTicks = Math.max(1, accepted.binding().durationTicks());
+                    teleportSessions.put(player.getUUID(), new TeleportSession(
+                            player.getUUID(),
+                            context.sourceType(),
+                            context.sourceId(),
+                            accepted.requestedTargetId(),
+                            finalNode.type(),
+                            player.level().dimension(),
+                            player.blockPosition().immutable(),
+                            context.interfaceType(),
+                            context.interactionHand(),
+                            context.mapId(),
+                            context.boundUnitId(),
+                            false,
+                            false,
+                            prepareTicks,
+                            prepareTicks,
+                            null,
+                            accepted));
+                    return true;
+                });
+        if (!started) {
+            routeEndpointLoads.release(
+                    player.getUUID(), NexusTeleportRouteEndpointLoadManager.ReleaseReason.FAILURE);
+            routeSessions.cancel(player.getUUID());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.route_busy"));
+            return;
+        }
+        notify(player, Component.translatable(
+                "message.totem.space_unit.teleport_started",
+                target.get().name(),
+                seconds(Math.max(1, accepted.binding().durationTicks()))));
+    }
+
     public static void startTeleport(
             ServerPlayer player,
             String sourceType,
@@ -392,7 +578,8 @@ public final class NexusSpaceUnitAuthority {
                 quote.interfaceBonusActive(),
                 prepareTicks,
                 prepareTicks,
-                quote
+                quote,
+                null
         ));
         if (target.get().lodestoneAnchor()) {
             endpointLoads.put(player.getUUID(), new NexusEndpointLoad(targetLevel, target.get().pos(),
@@ -872,6 +1059,43 @@ public final class NexusSpaceUnitAuthority {
                 continue;
             }
 
+            if (session.acceptedRoute() != null) {
+                long gameTime = server.overworld().getGameTime();
+                Optional<List<TeleportRouteReservationStore.Endpoint>> endpoints =
+                        routedRouteReservationEndpoints(
+                                player, session.acceptedRoute().binding().route());
+                if (gameTime > session.acceptedRoute().binding().expiresAtGameTime()
+                        || endpoints.isEmpty()
+                        || !routeReservations.isStillValid(
+                                session.playerId(), endpoints.orElse(List.of()), gameTime)) {
+                    iterator.remove();
+                    releaseRoute(session.playerId());
+                    notify(player, Component.translatable(
+                            "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+                    continue;
+                }
+                NexusTeleportRouteEndpointLoadManager.PollStatus loadStatus =
+                        routeEndpointLoads.poll(session.playerId(), gameTime);
+                if (loadStatus == NexusTeleportRouteEndpointLoadManager.PollStatus.LOADING) {
+                    continue;
+                }
+                if (loadStatus != NexusTeleportRouteEndpointLoadManager.PollStatus.READY) {
+                    iterator.remove();
+                    releaseRoute(session.playerId());
+                    notify(player, Component.translatable(
+                            "message.totem.space_unit.teleport_cancelled.load_timeout"));
+                    continue;
+                }
+                TeleportSession next = session.tick();
+                if (next.remainingTicks() > 0) {
+                    entry.setValue(next);
+                    continue;
+                }
+                iterator.remove();
+                beginRoutedLandingSearch(player, session);
+                continue;
+            }
+
             Optional<MapSource> source = resolveMapSource(player, session.sourceType(), session.sourceUnitId(), false);
             if (source.isEmpty()) {
                 iterator.remove();
@@ -966,7 +1190,13 @@ public final class NexusSpaceUnitAuthority {
     public static void cancelTeleport(ServerPlayer player, Component reason) {
         boolean cancelled = teleportSessions.remove(player.getUUID()) != null;
         cancelled = closeLandingSearch(player.getUUID()) || cancelled;
-        cancelled = releaseRoute(player.getUUID()) || cancelled;
+        // A successful routed commit has already left every active-travel map by
+        // the time arrival damage is applied, but its reservation intentionally
+        // remains for cooldown recovery.  Damage after arrival must not release
+        // that completed reservation as though travel were still in progress.
+        if (cancelled || routedCommitPending.containsKey(player.getUUID())) {
+            cancelled = releaseRoute(player.getUUID()) || cancelled;
+        }
         if (cancelled) {
             notify(player, reason);
         }
@@ -975,7 +1205,18 @@ public final class NexusSpaceUnitAuthority {
     static boolean hasEndpointLoad(UUID playerId) { return endpointLoads.containsKey(playerId); }
 
     static boolean hasActiveTeleportSession(UUID playerId) {
-        return teleportSessions.containsKey(playerId) || landingSearchSessions.containsKey(playerId);
+        return teleportSessions.containsKey(playerId)
+                || landingSearchSessions.containsKey(playerId)
+                || routedCommitPending.containsKey(playerId);
+    }
+
+    static boolean hasActiveRoutedEndpointLoadOrSession(UUID playerId) {
+        return routeEndpointLoads.hasActiveLoad(playerId)
+                || routeSessions.accepted(playerId).isPresent();
+    }
+
+    static boolean hasRouteReservation(UUID playerId) {
+        return routeReservations.contains(playerId);
     }
 
     private static long landingDeadline(UUID playerId, long now) {
@@ -984,9 +1225,19 @@ public final class NexusSpaceUnitAuthority {
     }
 
     private static boolean releaseRoute(UUID playerId) {
+        boolean released = releaseTravelResources(playerId);
+        boolean routedSession = routeSessions.accepted(playerId).isPresent();
+        routeSessions.cancel(playerId);
+        return released || routedSession;
+    }
+
+    private static boolean releaseTravelResources(UUID playerId) {
         NexusEndpointLoad load = endpointLoads.remove(playerId);
         if (load != null) load.close();
-        return routeReservations.release(playerId) || load != null;
+        boolean routedLoad = routeEndpointLoads.release(
+                playerId, NexusTeleportRouteEndpointLoadManager.ReleaseReason.CANCELLED);
+        routedCommitPending.remove(playerId);
+        return routeReservations.release(playerId) || load != null || routedLoad;
     }
 
     private static boolean closeLandingSearch(UUID playerId) {
@@ -1001,10 +1252,13 @@ public final class NexusSpaceUnitAuthority {
     private static void clearTeleportSessions() {
         endpointLoads.values().forEach(NexusEndpointLoad::close);
         endpointLoads.clear();
+        routeEndpointLoads.clearForServerStop();
+        routedCommitPending.clear();
         teleportSessions.clear();
         landingSearchSessions.values().forEach(pending -> pending.search().close());
         landingSearchSessions.clear();
         routeReservations.clear();
+        routeSessions.clear();
     }
 
     private static Optional<ManageableLodestone> resolveManageableLodestone(
@@ -1671,6 +1925,49 @@ public final class NexusSpaceUnitAuthority {
         }
     }
 
+    private static void beginRoutedLandingSearch(
+            ServerPlayer player,
+            TeleportSession session) {
+        NexusTeleportRouteFingerprint.Binding binding = session.acceptedRoute().binding();
+        NexusTeleportRoute.Node expectedTarget = binding.route().nodes().getLast();
+        Optional<TeleportTarget> target = resolveTeleportTarget(
+                player, session.targetUnitId(), false, true);
+        if (target.isEmpty()
+                || target.get().type() != expectedTarget.type()
+                || !target.get().dimension().equals(expectedTarget.dimension())
+                || !target.get().pos().equals(expectedTarget.pos())) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+            return;
+        }
+        ServerLevel targetLevel = player.level().getServer().getLevel(target.get().dimension());
+        if (targetLevel == null) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.target"));
+            return;
+        }
+        NexusSafeLanding.Search search = target.get().type() == SpaceUnitType.DEATH
+                ? NexusSafeLanding.beginRecovery(targetLevel, target.get().pos())
+                : NexusSafeLanding.begin(
+                        targetLevel,
+                        target.get().pos(),
+                        target.get().lodestoneAnchor(),
+                        binding.worstHorizontalDeviation(),
+                        targetLevel.getRandom(),
+                        target.get().type() == SpaceUnitType.PLAYER);
+        LandingSearchSession previous = landingSearchSessions.put(
+                player.getUUID(),
+                new LandingSearchSession(
+                        session,
+                        search,
+                        Math.min(
+                                binding.expiresAtGameTime(),
+                                player.level().getServer().overworld().getGameTime() + 200L)));
+        if (previous != null) previous.search().close();
+    }
+
     private static void completeTeleport(
             ServerPlayer player,
             MapSource source,
@@ -1776,6 +2073,11 @@ public final class NexusSpaceUnitAuthority {
                 continue;
             }
 
+            if (session.acceptedRoute() != null) {
+                tickRoutedLandingSearch(server, iterator, pending, player, session);
+                continue;
+            }
+
             Optional<MapSource> source =
                     resolveMapSource(player, session.sourceType(), session.sourceUnitId(), false);
             if (source.isEmpty()) {
@@ -1874,6 +2176,274 @@ public final class NexusSpaceUnitAuthority {
                 continue;
             }
             finishTeleport(player, session, progress.landing().orElseThrow());
+        }
+    }
+
+    private static void tickRoutedLandingSearch(
+            MinecraftServer server,
+            Iterator<Map.Entry<UUID, LandingSearchSession>> iterator,
+            LandingSearchSession pending,
+            ServerPlayer player,
+            TeleportSession session) {
+        NexusTeleportRouteSessionStore.AcceptedSession accepted = session.acceptedRoute();
+        NexusTeleportRouteFingerprint.Binding binding = accepted.binding();
+        long gameTime = server.overworld().getGameTime();
+        Optional<List<TeleportRouteReservationStore.Endpoint>> endpoints =
+                routedRouteReservationEndpoints(player, binding.route());
+        if (endpoints.isEmpty()
+                || !routeReservations.isStillValid(
+                        session.playerId(), endpoints.orElse(List.of()), gameTime)
+                || routeEndpointLoads.poll(session.playerId(), gameTime)
+                        != NexusTeleportRouteEndpointLoadManager.PollStatus.READY) {
+            iterator.remove();
+            pending.search().close();
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+            return;
+        }
+
+        NexusTeleportRoute.Node expectedTarget = binding.route().nodes().getLast();
+        Optional<TeleportTarget> target = resolveTeleportTarget(
+                player, accepted.requestedTargetId(), false, true);
+        if (target.isEmpty()
+                || target.get().type() != expectedTarget.type()
+                || !target.get().dimension().equals(expectedTarget.dimension())
+                || !target.get().pos().equals(expectedTarget.pos())) {
+            iterator.remove();
+            pending.search().close();
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+            return;
+        }
+        ServerLevel targetLevel = server.getLevel(expectedTarget.dimension());
+        if (targetLevel == null || pending.search().level() != targetLevel) {
+            iterator.remove();
+            pending.search().close();
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.target"));
+            return;
+        }
+        if (target.get().type() == SpaceUnitType.DEATH
+                && NexusDeathTarget.live(server, units(server).get(target.get().id()).orElse(null)) == null) {
+            return;
+        }
+
+        NexusSafeLanding.Progress progress = pending.search().advance();
+        if (progress.state() == NexusSafeLanding.State.SEARCHING) return;
+        iterator.remove();
+        pending.search().close();
+        if (progress.state() == NexusSafeLanding.State.EXHAUSTED) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.no_landing"));
+            return;
+        }
+        submitRoutedCommitRevalidation(
+                player, session, progress.landing().orElseThrow());
+    }
+
+    private static void submitRoutedCommitRevalidation(
+            ServerPlayer player,
+            TeleportSession session,
+            BlockPos landingPos) {
+        Optional<TeleportInterfaceContext> context = requireInterfaceContext(
+                player, session.sourceType(), session.sourceUnitId(), false);
+        if (context.isEmpty()) {
+            releaseRoute(session.playerId());
+            return;
+        }
+        RoutedCommitPending pending = new RoutedCommitPending(session, landingPos);
+        routedCommitPending.put(session.playerId(), pending);
+        boolean queued = NexusTeleportRouteQuoteAuthority.submit(
+                player,
+                context.orElseThrow(),
+                session.targetUnitId(),
+                session.playerId(),
+                result -> {
+                    if (!routedCommitPending.remove(session.playerId(), pending)) return;
+                    if (result.isEmpty()) {
+                        releaseRoute(session.playerId());
+                        notify(player, Component.translatable(
+                                "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+                        return;
+                    }
+                    NexusTeleportRouteSessionStore.Status status = routeSessions.revalidate(
+                            session.playerId(),
+                            player.level().getGameTime(),
+                            result.orElseThrow()::binding);
+                    if (status != NexusTeleportRouteSessionStore.Status.VALID) {
+                        releaseRoute(session.playerId());
+                        notify(player, Component.translatable(
+                                "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+                        return;
+                    }
+                    finishRoutedTeleport(player, session, landingPos);
+                });
+        if (!queued && routedCommitPending.remove(session.playerId(), pending)) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+        }
+    }
+
+    private static void finishRoutedTeleport(
+            ServerPlayer player,
+            TeleportSession session,
+            BlockPos landingPos) {
+        Component cancelReason = teleportCancelReason(player, session);
+        if (cancelReason != null) {
+            releaseRoute(session.playerId());
+            notify(player, cancelReason);
+            return;
+        }
+        NexusTeleportRouteSessionStore.AcceptedSession accepted =
+                routeSessions.accepted(session.playerId()).orElse(null);
+        if (accepted == null
+                || !accepted.fingerprint().securelyEquals(
+                        session.acceptedRoute().fingerprint())) {
+            releaseRoute(session.playerId());
+            return;
+        }
+        NexusTeleportRouteFingerprint.Binding binding = accepted.binding();
+        if (routeEndpointLoads.poll(
+                session.playerId(), player.level().getGameTime())
+                != NexusTeleportRouteEndpointLoadManager.PollStatus.READY) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.load_timeout"));
+            return;
+        }
+        Optional<List<TeleportRouteReservationStore.Endpoint>> endpoints =
+                routedRouteReservationEndpoints(player, binding.route());
+        if (endpoints.isEmpty()
+                || !routeReservations.isStillValid(
+                        session.playerId(), endpoints.orElse(List.of()), player.level().getGameTime())) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.route_busy"));
+            return;
+        }
+
+        NexusTeleportRoute.Node expectedTarget = binding.route().nodes().getLast();
+        Optional<TeleportTarget> target = resolveTeleportTarget(
+                player, accepted.requestedTargetId(), false, true);
+        ServerLevel targetLevel = player.level().getServer().getLevel(expectedTarget.dimension());
+        if (target.isEmpty() || targetLevel == null
+                || target.get().type() != expectedTarget.type()
+                || !target.get().dimension().equals(expectedTarget.dimension())
+                || !target.get().pos().equals(expectedTarget.pos())) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.interface_quote_changed"));
+            return;
+        }
+        BlockPos finalAnchor = landingAnchor(target.orElseThrow());
+        if (Math.max(
+                        Math.abs(landingPos.getX() - finalAnchor.getX()),
+                        Math.abs(landingPos.getZ() - finalAnchor.getZ()))
+                        > binding.worstHorizontalDeviation()
+                || !NexusSafeLanding.isSafeLoaded(targetLevel, landingPos)) {
+            releaseRoute(session.playerId());
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.no_landing"));
+            return;
+        }
+        if (target.get().type() == SpaceUnitType.DEATH) {
+            var node = units(player.level().getServer()).get(target.get().id()).orElse(null);
+            var backpack = NexusDeathTarget.live(player.level().getServer(), node);
+            if (backpack == null || backpack.level() != targetLevel
+                    || !NexusRecoveryLanding.reachable(
+                            targetLevel, landingPos, backpack.blockPosition())) {
+                releaseRoute(session.playerId());
+                notify(player, Component.translatable(
+                        "message.totem.space_unit.teleport_cancelled.no_landing"));
+                return;
+            }
+        }
+
+        NexusTeleportPaymentSnapshot paymentSnapshot = new NexusTeleportPaymentSnapshot(player);
+        NexusTeleportRouteCommitTransaction.Result result;
+        try {
+            result = NexusTeleportRouteCommitTransaction.commit(
+                        accepted,
+                        targetLevel.getGameTime(),
+                        routeReservations,
+                        routeEndpointLoads,
+                        new NexusTeleportRouteCommitTransaction.Payment() {
+                            @Override
+                            public boolean deduct(NexusTeleportRouteCommitTransaction.Cost cost) {
+                                if (cost.food() != binding.foodCost()
+                                        || cost.amethystShards() != binding.amethystShards()) {
+                                    return false;
+                                }
+                                return deductRoutedTeleportCost(player, binding);
+                            }
+
+                            @Override
+                            public void rollback() {
+                                paymentSnapshot.restore(player);
+                            }
+                        },
+                        () -> player.teleportTo(
+                                targetLevel,
+                                landingPos.getX() + 0.5D,
+                                landingPos.getY(),
+                                landingPos.getZ() + 0.5D,
+                                Relative.DELTA,
+                                randomizedYaw(
+                                        player,
+                                        binding.weakestStability(),
+                                        binding.worstHorizontalDeviation(),
+                                        targetLevel.getRandom()),
+                                player.getXRot(),
+                                false),
+                        usedArrays -> {
+                            ItemStack completedInterface = player.getItemInHand(
+                                    session.interactionHand());
+                            if (NexusSoulboundTeleportItem.bindAfterSuccessfulTeleport(
+                                    player, completedInterface)) {
+                                notify(player, Component.translatable(
+                                        "message.totem.space_unit.soulbound_updated",
+                                        completedInterface.getHoverName()));
+                            }
+                            NexusRecoveryGrace.completed(
+                                    player, session.interfaceType(), target.get().id());
+                            targetLevel.playSound(
+                                    null,
+                                    landingPos,
+                                    SoundEvents.ENDERMAN_TELEPORT,
+                                    SoundSource.PLAYERS,
+                                    0.85F,
+                                    1.1F);
+                            applyArrivalDamage(
+                                    player,
+                                    targetLevel,
+                                    binding.damageChancePercent(),
+                                    binding.weakestStability(),
+                                    binding.worstHorizontalDeviation(),
+                                    targetLevel.getRandom());
+                            applyRoutedStructureWear(
+                                    player,
+                                    usedArrays,
+                                    binding.structureWearChancePercent(),
+                                    targetLevel.getRandom());
+                        },
+                        audit -> { });
+        } finally {
+            routeSessions.cancel(session.playerId());
+        }
+        if (result == NexusTeleportRouteCommitTransaction.Result.SUCCESS) {
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_completed", target.get().name()));
+        } else if (result == NexusTeleportRouteCommitTransaction.Result.PAYMENT_FAILED) {
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.cost"));
+        } else {
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_cancelled.generic"));
         }
     }
 
@@ -2235,6 +2805,29 @@ public final class NexusSpaceUnitAuthority {
         return consumeSafeFood(player, quote.foodPointsNeeded()) && consumeItems(player, Items.AMETHYST_SHARD, quote.amethystCost());
     }
 
+    private static boolean deductRoutedTeleportCost(
+            ServerPlayer player,
+            NexusTeleportRouteFingerprint.Binding binding) {
+        if (player.getAbilities().instabuild) return true;
+        NexusTeleportQuoteCalculator.Resources resources = NexusTeleportCost.resources(player);
+        if (binding.saturationCost() > resources.saturation()
+                || binding.hungerCost() > Math.max(0, resources.foodLevel() - MIN_REMAINING_FOOD_LEVEL)
+                || binding.foodPointsNeeded() > resources.safeFoodPoints()
+                || binding.amethystShards() > resources.amethyst()) {
+            return false;
+        }
+        FoodData foodData = player.getFoodData();
+        foodData.setSaturation(Math.max(
+                0.0F, foodData.getSaturationLevel() - binding.saturationCost()));
+        if (binding.hungerCost() > 0) {
+            foodData.setFoodLevel(Math.max(
+                    MIN_REMAINING_FOOD_LEVEL,
+                    foodData.getFoodLevel() - binding.hungerCost()));
+        }
+        return consumeSafeFood(player, binding.foodPointsNeeded())
+                && consumeItems(player, Items.AMETHYST_SHARD, binding.amethystShards());
+    }
+
     private static boolean consumeSafeFood(ServerPlayer player, int foodPointsNeeded) {
         int remaining = foodPointsNeeded;
         for (int slot = 0; slot < player.getInventory().getContainerSize() && remaining > 0; slot++) {
@@ -2279,23 +2872,48 @@ public final class NexusSpaceUnitAuthority {
     }
 
     private static float randomizedYaw(ServerPlayer player, TeleportQuote quote, RandomSource random) {
+        return randomizedYaw(
+                player, quote.routeStability(), quote.maxHorizontalDeviation(), random);
+    }
+
+    private static float randomizedYaw(
+            ServerPlayer player,
+            double routeStability,
+            int maxHorizontalDeviation,
+            RandomSource random) {
         double spread = Math.min(90.0D,
-                quote.maxHorizontalDeviation() * 3.0D + ((1.0D - quote.routeStability()) * 45.0D));
+                maxHorizontalDeviation * 3.0D + ((1.0D - routeStability) * 45.0D));
         return player.getYRot() + (float) ((random.nextDouble() * 2.0D - 1.0D) * spread);
     }
 
     private static void applyArrivalDamage(ServerPlayer player, ServerLevel level, TeleportQuote quote, RandomSource random) {
-        if (player.getAbilities().instabuild || quote.damageChancePercent() <= 0) {
+        applyArrivalDamage(
+                player,
+                level,
+                quote.damageChancePercent(),
+                quote.routeStability(),
+                quote.maxHorizontalDeviation(),
+                random);
+    }
+
+    private static void applyArrivalDamage(
+            ServerPlayer player,
+            ServerLevel level,
+            int damageChancePercent,
+            double routeStability,
+            int maxHorizontalDeviation,
+            RandomSource random) {
+        if (player.getAbilities().instabuild || damageChancePercent <= 0) {
             return;
         }
 
-        double chance = Math.min(0.45D, quote.damageChancePercent() / 150.0D);
+        double chance = Math.min(0.45D, damageChancePercent / 150.0D);
         if (random.nextDouble() >= chance) {
             return;
         }
 
         float damage = (float) clamp(
-                2.0D + ((1.0D - quote.routeStability()) * 6.0D) + (quote.maxHorizontalDeviation() / 24.0D),
+                2.0D + ((1.0D - routeStability) * 6.0D) + (maxHorizontalDeviation / 24.0D),
                 2.0D,
                 8.0D
         );
@@ -2334,6 +2952,29 @@ public final class NexusSpaceUnitAuthority {
 
         if (worn) {
             notify(player, Component.translatable("message.totem.space_unit.teleport_structure_worn"));
+        }
+    }
+
+    private static void applyRoutedStructureWear(
+            ServerPlayer player,
+            List<NexusTeleportRoute.Node> usedArrays,
+            int wearChancePercent,
+            RandomSource random) {
+        if (wearChancePercent <= 0) return;
+        double chance = wearChancePercent / 100.0D;
+        MinecraftServer server = player.level().getServer();
+        NexusSpaceUnitSavedData unitData = units(server);
+        boolean worn = false;
+        for (NexusTeleportRoute.Node node : usedArrays) {
+            ServerLevel level = server.getLevel(node.dimension());
+            if (level != null) {
+                worn = unitData.applyLodestoneWear(
+                        level, node.id(), chance, random) || worn;
+            }
+        }
+        if (worn) {
+            notify(player, Component.translatable(
+                    "message.totem.space_unit.teleport_structure_worn"));
         }
     }
 
@@ -2567,8 +3208,9 @@ public final class NexusSpaceUnitAuthority {
         int catalystShardChange = AmethystCatalystDiscount.catalystChange(sourceCatalystUnits, targetCatalystUnits);
         int amethystCost = sameUnit || sameDimension ? 0 : materialCatalystCost(
                 baseAmethystCost, sourceCatalystUnits, targetCatalystUnits);
-        int basePrepareTicks = sameUnit ? 0 : TeleportArrayMaterialAttributes.clamp(
-                prepareTicks(target, sameDimension, distanceBlocks, routeStability) - materialPhaseSpeed, 40, 300);
+        NexusTeleportDurationTerms duration = NexusTeleportDurationTerms.direct(
+                sameUnit, target.type(), sameDimension, distanceBlocks, routeStability, materialPhaseSpeed);
+        int basePrepareTicks = duration.totalTicks();
         int baseMaxHorizontalDeviation = sameUnit ? 0 : materialDeviation(
                 maxHorizontalDeviation(routeStability), materialAccuracy, materialTargetLock, !sameDimension || distanceBlocks > 0);
         int damageChancePercent = sameUnit ? 0 : TeleportArrayMaterialAttributes.clamp(
@@ -2859,6 +3501,36 @@ public final class NexusSpaceUnitAuthority {
         );
     }
 
+    private static Optional<TeleportRouteReservationStore.Endpoint> routeReservationEndpoint(
+            ServerPlayer player,
+            NexusTeleportRoute.Node node) {
+        if (node.type() != SpaceUnitType.LODESTONE) return Optional.empty();
+        return units(player.level().getServer()).get(node.id())
+                .filter(unit -> unit.status() == SpaceUnitStatus.ACTIVE
+                        && unit.isLodestoneAnchor()
+                        && unit.dimension().equals(node.dimension())
+                        && unit.pos().equals(node.pos()))
+                .map(unit -> new TeleportRouteReservationStore.Endpoint(
+                        unit.id(),
+                        TeleportRouteLoadPolicy.slotCapacity(
+                                unit.structure().routeLoadCapacity()),
+                        TeleportRouteLoadPolicy.recoveryTicks(
+                                unit.structure().cooldownRecovery())));
+    }
+
+    private static Optional<List<TeleportRouteReservationStore.Endpoint>>
+            routedRouteReservationEndpoints(ServerPlayer player, NexusTeleportRoute route) {
+        List<TeleportRouteReservationStore.Endpoint> endpoints = new ArrayList<>();
+        for (NexusTeleportRoute.Node node : route.nodes()) {
+            if (node.type() != SpaceUnitType.LODESTONE) continue;
+            Optional<TeleportRouteReservationStore.Endpoint> endpoint =
+                    routeReservationEndpoint(player, node);
+            if (endpoint.isEmpty()) return Optional.empty();
+            endpoints.add(endpoint.orElseThrow());
+        }
+        return Optional.of(List.copyOf(endpoints));
+    }
+
     private static int matchingAffinity(
             MapSource source,
             TeleportTarget target,
@@ -2870,18 +3542,6 @@ public final class NexusSpaceUnitAuthority {
         }
         return sourceMaterial.dimensionAffinity().getOrDefault(target.dimension().identifier().toString(), 0)
                 + targetMaterial.dimensionAffinity().getOrDefault(source.dimension().identifier().toString(), 0);
-    }
-
-    private static int prepareTicks(TeleportTarget target, boolean sameDimension, int distanceBlocks, double routeStability) {
-        int ticks = 60 + (int) Math.round((1.0D - routeStability) * 80.0D);
-        ticks += sameDimension ? Math.min(120, Math.max(0, distanceBlocks / 32)) : 100;
-        ticks += switch (target.type()) {
-            case DEATH -> 40;
-            case PLAYER -> 50;
-            case TEMPORARY -> 20;
-            default -> 0;
-        };
-        return clamp(ticks, 40, 300);
     }
 
     private static int maxHorizontalDeviation(double routeStability) {
@@ -3050,9 +3710,30 @@ public final class NexusSpaceUnitAuthority {
         );
     }
 
+    static long routeReservationRevision() {
+        return routeReservations.revision();
+    }
+
+    static boolean isRouteEndpointBusy(UUID unitId) {
+        return isRouteEndpointBusy(unitId, null);
+    }
+
+    static boolean isRouteEndpointBusy(UUID unitId, UUID permittedReservationId) {
+        return unitId != null
+                && routeReservations.reservedSlotCountExcluding(unitId, permittedReservationId) > 0;
+    }
+
     static void clearInterfaceContext(UUID playerId) {
         teleportInterfaceContexts.remove(playerId);
-            mapPageRequestTicks.remove(playerId);
+        mapPageRequestTicks.remove(playerId);
+        if (routeSessions.accepted(playerId).isPresent()
+                || routedCommitPending.containsKey(playerId)) {
+            teleportSessions.remove(playerId);
+            closeLandingSearch(playerId);
+            releaseRoute(playerId);
+        } else {
+            routeSessions.cancel(playerId);
+        }
     }
 
     private static Optional<TeleportInterfaceContext> requireInterfaceContext(
@@ -3357,6 +4038,11 @@ public final class NexusSpaceUnitAuthority {
             long deadline) {
     }
 
+    private record RoutedCommitPending(
+            TeleportSession session,
+            BlockPos landingPos) {
+    }
+
     private record ManageableLodestone(
             NexusSpaceUnitRecord unit,
             ServerLevel level) {
@@ -3427,7 +4113,8 @@ public final class NexusSpaceUnitAuthority {
             boolean filledMapBonusActiveAtStart,
             int totalTicks,
             int remainingTicks,
-            TeleportQuote acceptedQuote) {
+            TeleportQuote acceptedQuote,
+            NexusTeleportRouteSessionStore.AcceptedSession acceptedRoute) {
 
         private TeleportSession tick() {
             return new TeleportSession(
@@ -3446,7 +4133,8 @@ public final class NexusSpaceUnitAuthority {
                     this.filledMapBonusActiveAtStart,
                     this.totalTicks,
                     this.remainingTicks - 1,
-                    this.acceptedQuote
+                    this.acceptedQuote,
+                    this.acceptedRoute
             );
         }
     }

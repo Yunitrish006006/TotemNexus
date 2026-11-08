@@ -149,6 +149,27 @@ tasks.named('processGametestResources').configure {
                 it.endsWith('NexusInterfaceLifecycleGameTest') || it.endsWith('NexusMapOpenPreflightGameTest') || it.endsWith('NexusMapTeleportCommitGameTest') || it.endsWith('NexusMapExactCreationGameTest')
             }
             manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (nexusTestFocus.get() == 'route-projection') {
+            def manifest = file("${destinationDir}/fabric.mod.json")
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-gametest'] = data.entrypoints['fabric-gametest'].findAll {
+                it.endsWith('NexusTeleportRouteProjectionGameTest')
+            }
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (nexusTestFocus.get() == 'route-endpoint-load') {
+            def manifest = file("${destinationDir}/fabric.mod.json")
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-gametest'] = data.entrypoints['fabric-gametest'].findAll {
+                it.endsWith('NexusTeleportRouteEndpointLoadGameTest')
+            }
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (nexusTestFocus.get() == 'route-commit') {
+            def manifest = file("${destinationDir}/fabric.mod.json")
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-gametest'] = data.entrypoints['fabric-gametest'].findAll {
+                it.endsWith('NexusTeleportRouteCommitGameTest')
+            }
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
         } else if (nexusTestFocus.get() == 'map-open-preflight') {
             def manifest = file("${destinationDir}/fabric.mod.json")
             def data = new groovy.json.JsonSlurper().parse(manifest)

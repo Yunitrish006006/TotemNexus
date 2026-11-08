@@ -2,6 +2,7 @@ package dev.totem.nexus.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.totem.nexus.mixin.NexusMapItemSavedDataInvoker;
+import dev.totem.nexus.network.NexusTeleportRouteSummary;
 import dev.totem.nexus.network.SpaceUnitMapPayload;
 import dev.totem.nexus.space.TeleportInterfaceType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -60,6 +61,8 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             context.takeScreenshot("totem-nexus-compass-teleport-list");
             context.setScreen(() -> null);
             context.waitForScreen(null);
+
+            exerciseRoutePresentations(context);
 
             exerciseRecoveryList(context, "totem-nexus-recovery-teleport-list-en-us");
             exerciseFriendsAndPortablePreview(context, "en_us");
@@ -724,6 +727,92 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         context.takeScreenshot(screenshot);
         context.setScreen(() -> null);
         context.waitForScreen(null);
+    }
+
+    private static void exerciseRoutePresentations(ClientGameTestContext context) {
+        var direct = new NexusTeleportRouteSummary(
+                true, List.of(), 100, 100, 0, 2, 0, 0, 0, 0.95D, "route-direct-v1");
+        var relayed = new NexusTeleportRouteSummary(
+                true,
+                List.of(
+                        new NexusTeleportRouteSummary.Relay(
+                                UUID.fromString("00000000-0000-0000-0000-000000000451"), "Canal Relay"),
+                        new NexusTeleportRouteSummary.Relay(
+                                UUID.fromString("00000000-0000-0000-0000-000000000452"), "Hill Relay")),
+                240, 140, 30, 6, 2, 8, 3, 0.82D, "route-relayed-v1");
+        var costly = new NexusTeleportRouteSummary(
+                true,
+                List.of(new NexusTeleportRouteSummary.Relay(
+                        UUID.fromString("00000000-0000-0000-0000-000000000453"), "Deep Vault Relay")),
+                300, 180, 75, 40, 12, 45, 12, 0.38D, "route-costly-v1");
+
+        showRoutePresentation(context, routePayload(COMPASS_TARGET_ID, direct),
+                "route-direct-v1", "nexus-route-direct-native");
+        showRoutePresentation(context, routePayload(COMPASS_TARGET_ID, relayed),
+                "route-relayed-v1", "nexus-route-relayed-native");
+        showRoutePresentation(context, routePayload(COMPASS_TARGET_ID, costly),
+                "route-costly-v1", "nexus-route-costly-native");
+
+        UUID otherTarget = UUID.fromString("00000000-0000-0000-0000-000000000420");
+        context.setScreen(() -> new NexusSpaceUnitMapScreen(routePayload(otherTarget, direct)));
+        context.waitForScreen(NexusSpaceUnitMapScreen.class);
+        selectCompassDestination(context);
+        context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
+                .staleRoutePresentationForVisualTest());
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            int[] point = screen.teleportButtonCenterForVisualTest();
+            ObserverPacketProbe.reset();
+            var click = new MouseButtonEvent(
+                    point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+            screen.mouseClicked(click, false);
+            screen.mouseReleased(click);
+            if (client.gui.screen() != screen || ObserverPacketProbe.sends() != 0
+                    || screen.routeAcceptanceForVisualTest() != null) {
+                throw new AssertionError("Stale route input was not suppressed pending refresh");
+            }
+        });
+        context.waitTicks(2);
+        context.takeScreenshot("nexus-route-stale-native");
+        context.setScreen(() -> null);
+        context.waitForScreen(null);
+    }
+
+    private static void showRoutePresentation(
+            ClientGameTestContext context,
+            SpaceUnitMapPayload payload,
+            String expectedFingerprint,
+            String screenshot) {
+        context.setScreen(() -> new NexusSpaceUnitMapScreen(payload));
+        context.waitForScreen(NexusSpaceUnitMapScreen.class);
+        selectCompassDestination(context);
+        context.waitFor(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            return screen.teleportButtonActiveForVisualTest()
+                    && screen.routePresentationForVisualTest().size() == 3;
+        });
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            var acceptance = screen.routeAcceptanceForVisualTest();
+            if (acceptance == null
+                    || !COMPASS_TARGET_ID.equals(acceptance.targetUnitId())
+                    || !expectedFingerprint.equals(acceptance.routeFingerprint())) {
+                throw new AssertionError("Route acceptance did not contain only target and server fingerprint");
+            }
+        });
+        context.waitTicks(2);
+        context.takeScreenshot(screenshot);
+        context.setScreen(() -> null);
+        context.waitForScreen(null);
+    }
+
+    private static SpaceUnitMapPayload routePayload(UUID routeTarget, NexusTeleportRouteSummary summary) {
+        SpaceUnitMapPayload base = compassPayload();
+        return new SpaceUnitMapPayload(
+                base.sourceUnitId(), base.sourceType(), base.sourceName(), base.sourceDimension(),
+                base.sourceX(), base.sourceY(), base.sourceZ(), base.interfaceType(), base.mapId(),
+                base.entries(), base.sourceMaterial(),
+                List.of(new SpaceUnitMapPayload.TargetRoute(routeTarget, summary)));
     }
 
     private static SpaceUnitMapPayload compassPayload() { return compassPayload(TeleportInterfaceType.COMPASS); }

@@ -5,6 +5,8 @@ import net.minecraft.server.level.ServerPlayer;
 /** Server-authoritative Space Unit endpoints supplied by the future Nexus behavior layer. */
 public interface NexusPayloadHandler {
     void requestMap(ServerPlayer player, RequestSpaceUnitMapPayload payload);
+    void requestRoute(ServerPlayer player, RequestNexusTeleportRoutePayload payload);
+    void acceptRoute(ServerPlayer player, AcceptNexusTeleportRoutePayload payload);
     void requestFriends(ServerPlayer player, RequestSpaceUnitFriendsPayload payload);
     void removeFriend(ServerPlayer player, RemoveSpaceUnitFriendPayload payload);
     void startTeleport(ServerPlayer player, StartSpaceUnitTeleportPayload payload);

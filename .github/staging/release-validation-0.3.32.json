@@ -1,0 +1,30 @@
+{
+  "version": "0.3.32",
+  "java": 25,
+  "minecraft": "26.3",
+  "fabric_loader": "0.19.5",
+  "fabric_api": "0.160.5+26.3",
+  "artifact": "totem-nexus-0.3.32.jar",
+  "artifact_bytes": 1354961,
+  "sha512": "fec946e095b550df4f808ecd63ad99b41ac74454b2cd7f6b9ee03f28b811e58d5a09828b542d34be4ab312656531374c5d2886e484679eb827f76aad1befc478",
+  "sha256": "284fb57320dd83ba50a5c812ece3c8a90bb312233a0ea613439470be25730225",
+  "core_version": "0.7.23",
+  "core_source_commit": "424b90dc3929caa8c1afcfca7e63c50a64bde669",
+  "core_artifact_sha512": "c3d2f88252ee23500d91f7d49a742f47ae981f25acf1e3cdfcf76c81aa36319943ea92f7aa0a7caf1685d89cb765a1e83ac6a0ee1f1af00cec9ea071cdbe923d",
+  "source_base_commit": "0bda1a909e40d8f8d945152eadc87156ba1f21f2",
+  "validated_local_date": "2026-11-08",
+  "status": "release-candidate",
+  "validation": {
+    "unit_tests": 500,
+    "server_gametests": 15,
+    "server_gametest_failures": 0,
+    "build_exit": 0
+  },
+  "evidence_reuse": "Java 25 clean test/assemble passed 500 tests. Production route-commit GameTests passed 7/7 and real cold endpoint-load GameTests passed 8/8. A separate final reviewer passed 36 focused tests and found no remaining blocker. CI must reproduce the pinned Nexus and Core artifact hashes and run the full server GameTest gate before publication.",
+  "observer_note": "Nexus-owned Observer protocol and runtime validation were completed earlier for this feature. This release changes no TotemCore Observer contract and the final consumer review found no impacted external symbol.",
+  "pending_gates": [
+    "GitHub Build must reproduce the exact artifact and complete server GameTests.",
+    "Publish workflow must verify Modrinth metadata, dependencies, filename, and SHA-512 by remote read-back."
+  ],
+  "published": false
+}

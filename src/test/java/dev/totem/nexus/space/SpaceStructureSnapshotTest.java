@@ -1,11 +1,17 @@
 package dev.totem.nexus.space;
 
+import com.google.gson.JsonObject;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SpaceStructureSnapshotTest {
@@ -56,5 +62,70 @@ class SpaceStructureSnapshotTest {
         assertEquals(0, local.teleportArrayExpansionModeCode());
         assertFalse(missing.teleportArrayExpansionModeKnown());
         assertEquals(0, missing.teleportArrayExpansionModeCode());
+    }
+
+    @Test
+    void geometryRoundTripRetainsSortedRelativeCellsAndBoundedWeights() {
+        BlockPos origin = new BlockPos(100, 64, -30);
+        BlockPos east = origin.east();
+        BlockPos corner = origin.offset(-5, 5, 5);
+        SpaceStructureSnapshot.GeometryState geometry = SpaceStructureSnapshot.GeometryState.capture(
+                origin,
+                List.of(east, corner),
+                position -> position.equals(east) ? 3 : 99);
+
+        var encoded = SpaceStructureSnapshot.GeometryState.CODEC.encodeStart(JsonOps.INSTANCE, geometry).getOrThrow();
+        var restored = SpaceStructureSnapshot.GeometryState.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow();
+
+        assertEquals(geometry, restored);
+        assertFalse(restored.stale());
+        assertEquals(List.of(
+                new SpaceStructureSnapshot.GeometryState.Cell(1, 0, 0, 3),
+                new SpaceStructureSnapshot.GeometryState.Cell(-5, 5, 5, 8)), restored.cells());
+    }
+
+    @Test
+    void legacySnapshotWithoutGeometryDecodesAsStaleAndEmpty() {
+        SpaceStructureSnapshot restored = SpaceStructureSnapshot.CODEC
+                .parse(JsonOps.INSTANCE, new JsonObject())
+                .getOrThrow();
+
+        assertTrue(restored.geometrySnapshotStale());
+        assertTrue(restored.geometry().packedCells().isEmpty());
+    }
+
+    @Test
+    void geometryRejectsOutOfBoundsOriginAndDuplicateCells() {
+        int cell = SpaceStructureSnapshot.GeometryState.pack(1, 0, 0, 1);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> SpaceStructureSnapshot.GeometryState.pack(6, 0, 0, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> SpaceStructureSnapshot.GeometryState.pack(0, 0, 0, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SpaceStructureSnapshot.GeometryState(
+                        SpaceStructureSnapshot.GeometryState.CURRENT_SCHEMA_VERSION,
+                        List.of(cell, cell)));
+    }
+
+    @Test
+    void geometryExactlyFitsTheBoundedElevenCubedEnvelopeWithoutTheOrigin() {
+        BlockPos origin = BlockPos.ZERO;
+        List<BlockPos> positions = new ArrayList<>();
+        for (int dx = -5; dx <= 5; dx++) {
+            for (int dy = -5; dy <= 5; dy++) {
+                for (int dz = -5; dz <= 5; dz++) {
+                    if (dx != 0 || dy != 0 || dz != 0) {
+                        positions.add(origin.offset(dx, dy, dz));
+                    }
+                }
+            }
+        }
+
+        SpaceStructureSnapshot.GeometryState geometry = SpaceStructureSnapshot.GeometryState.capture(
+                origin, positions, ignored -> 1);
+
+        assertEquals(1330, SpaceStructureSnapshot.GeometryState.MAX_CELLS);
+        assertEquals(SpaceStructureSnapshot.GeometryState.MAX_CELLS, geometry.cells().size());
     }
 }

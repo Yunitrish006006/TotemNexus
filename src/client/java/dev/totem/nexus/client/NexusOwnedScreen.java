@@ -39,7 +39,7 @@ abstract class NexusOwnedScreen extends Screen implements ObserverReadOnlyScreen
     }
     @Override public boolean keyPressed(KeyEvent event) {
         if (!observerReadOnly) return super.keyPressed(event);
-        if (event.key() == 256) onClose();
+        if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) onClose();
         return true;
     }
     @Override public boolean charTyped(CharacterEvent event) {

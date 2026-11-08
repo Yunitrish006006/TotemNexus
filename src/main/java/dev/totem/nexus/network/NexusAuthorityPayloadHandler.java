@@ -20,6 +20,12 @@ public final class NexusAuthorityPayloadHandler implements NexusPayloadHandler {
     @Override public void requestMap(ServerPlayer player, RequestSpaceUnitMapPayload payload) {
         authority.sendMap(player, payload.sourceType(), payload.sourceUnitId());
     }
+    @Override public void requestRoute(ServerPlayer player, RequestNexusTeleportRoutePayload payload) {
+        authority.sendRoute(player, payload.sourceType(), payload.sourceUnitId(), payload.targetUnitId());
+    }
+    @Override public void acceptRoute(ServerPlayer player, AcceptNexusTeleportRoutePayload payload) {
+        authority.acceptRoute(player, payload.targetUnitId(), payload.routeFingerprint());
+    }
     @Override public void requestFriends(ServerPlayer player, RequestSpaceUnitFriendsPayload payload) {
         authority.sendFriends(player);
     }

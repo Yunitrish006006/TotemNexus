@@ -6,6 +6,10 @@ import dev.totem.nexus.map.MapDestinationProjection;
 import dev.totem.nexus.mixin.client.NexusMapRendererInvoker;
 import net.minecraft.client.renderer.RenderPipelines;
 import dev.totem.nexus.network.CalibrateSpaceUnitPayload;
+import dev.totem.nexus.network.AcceptNexusTeleportRoutePayload;
+import dev.totem.nexus.network.NexusTeleportRoutePayload;
+import dev.totem.nexus.network.NexusTeleportRouteSummary;
+import dev.totem.nexus.network.RequestNexusTeleportRoutePayload;
 import dev.totem.nexus.network.RenameSpaceUnitPayload;
 import dev.totem.nexus.network.RequestSpaceUnitMapPayload;
 import dev.totem.nexus.network.RequestTeleportArrayVisualizationPayload;
@@ -70,6 +74,8 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
     private List<String> dimensions;
     private String activeDimension;
     private UUID selectedUnitId;
+    private UUID pendingRouteTarget;
+    private UUID unavailableRouteTarget;
     private int listScrollIndex = 0;
     private final MapRenderState mapRenderState = new MapRenderState();
     private List<MapLabelLayout> renderedMapLabels = List.of();
@@ -202,8 +208,25 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
             nextPageAfter = null;
         }
         pendingPage = null;
+        pendingRouteTarget = null;
+        unavailableRouteTarget = null;
         pageReady = false;
         applyMapContents(payload);
+    }
+
+    public void applyRoutePayload(NexusTeleportRoutePayload route) {
+        if (route == null || !isFor(route.sourceType(), route.sourceUnitId())
+                || entryById(route.targetUnitId()) == null) {
+            return;
+        }
+        this.payload = route.summary().available()
+                ? this.payload.withRoutes(List.of(
+                        new SpaceUnitMapPayload.TargetRoute(route.targetUnitId(), route.summary())))
+                : this.payload.withRoutes(List.of());
+        this.unavailableRouteTarget = route.summary().available() ? null : route.targetUnitId();
+        if (route.targetUnitId().equals(this.pendingRouteTarget)) {
+            this.pendingRouteTarget = null;
+        }
     }
 
     private void applyMapContents(SpaceUnitMapPayload payload) {
@@ -666,6 +689,7 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
 
     private void selectDestination(UUID unitId, boolean narrate) {
         this.selectedUnitId = unitId;
+        requestRoute(unitId);
         if (!narrate || this.minecraft == null) {
             return;
         }
@@ -675,6 +699,17 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
                     "message.totem.space_unit.destination_selected",
                     nexusName(entry.name())));
         }
+    }
+
+    private void requestRoute(UUID unitId) {
+        if (observerReadOnly() || unitId == null || unitId.equals(this.payload.sourceUnitId())) return;
+        SpaceUnitMapPayload.Entry entry = entryById(unitId);
+        if (entry == null || !entry.canTeleport()
+                || !ClientPlayNetworking.canSend(RequestNexusTeleportRoutePayload.TYPE)) return;
+        this.pendingRouteTarget = unitId;
+        this.unavailableRouteTarget = null;
+        ClientPlayNetworking.send(new RequestNexusTeleportRoutePayload(
+                this.payload.sourceType(), this.payload.sourceUnitId(), unitId));
     }
 
     private void setMapZoom(int zoom) {
@@ -738,11 +773,15 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
 
     private void requestTeleport() {
         SpaceUnitMapPayload.Entry selected = selectedEntry();
-        if (selected == null || !selected.canTeleport()) {
+        if (selected == null || !selected.canTeleport() || selectedRouteIsStale()) {
             return;
         }
 
-        if (ClientPlayNetworking.canSend(StartSpaceUnitTeleportPayload.TYPE)) {
+        NexusTeleportRouteSummary route = selectedRouteSummary();
+        if (route != null && ClientPlayNetworking.canSend(AcceptNexusTeleportRoutePayload.TYPE)) {
+            ClientPlayNetworking.send(new AcceptNexusTeleportRoutePayload(selected.id(), route.fingerprint()));
+            this.onClose();
+        } else if (route == null && ClientPlayNetworking.canSend(StartSpaceUnitTeleportPayload.TYPE)) {
             ClientPlayNetworking.send(new StartSpaceUnitTeleportPayload(
                     this.payload.sourceType(),
                     this.payload.sourceUnitId(),
@@ -1036,6 +1075,34 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
         return this.teleportButton != null
                 && this.teleportButton.visible
                 && this.teleportButton.active;
+    }
+
+    List<String> routePresentationForVisualTest() {
+        NexusTeleportRouteSummary route = selectedRouteSummary();
+        return route == null ? List.of() : routePresentation(route);
+    }
+
+    boolean staleRoutePresentationForVisualTest() {
+        return selectedRouteIsStale()
+                && this.teleportButton != null
+                && this.teleportButton.visible
+                && !this.teleportButton.active;
+    }
+
+    AcceptNexusTeleportRoutePayload routeAcceptanceForVisualTest() {
+        SpaceUnitMapPayload.Entry selected = selectedEntry();
+        NexusTeleportRouteSummary route = selectedRouteSummary();
+        return selected == null || route == null
+                ? null
+                : new AcceptNexusTeleportRoutePayload(selected.id(), route.fingerprint());
+    }
+
+    int[] teleportButtonCenterForVisualTest() {
+        return this.teleportButton == null
+                ? new int[0]
+                : new int[]{
+                        this.teleportButton.getX() + this.teleportButton.getWidth() / 2,
+                        this.teleportButton.getY() + this.teleportButton.getHeight() / 2};
     }
 
     int[] mapEntryCenterForVisualTest(UUID unitId) {
@@ -1757,13 +1824,96 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
             return;
         }
 
+        NexusTeleportRouteSummary route = selectedRouteSummary();
+        if (route != null) {
+            drawRouteSummary(extractor, route, x, y - 34, panelWidth() - PANEL_PADDING * 2, mouseX, mouseY);
+        } else if (selectedRouteIsStale()) {
+            drawStaleRouteWarning(extractor, x, y - 14, panelWidth() - PANEL_PADDING * 2);
+        }
         drawQuoteIcons(extractor, selected, x, y + 11, width, mouseX, mouseY);
         if (!selected.canTeleport() && selected.blockedReason() != null && !selected.blockedReason().isBlank()) {
-            extractor.text(this.font, trimToWidth(Component.translatable(selected.blockedReason()).getString(), width), x, y + 30, 0xFFFFD166);
+            extractor.text(this.font, trimToWidth(Component.translatable(selected.blockedReason()).getString(), width),
+                    x, y + 30, 0xFFFFD166);
         } else {
             extractor.text(this.font, trimToWidth(interfaceFooterSummary(selected), width), x, y + 30,
                     selected.interfaceBonusActive() ? 0xFF8BD9A0 : 0xFF93A4B5);
         }
+    }
+
+    private void drawStaleRouteWarning(GuiGraphicsExtractor extractor, int x, int y, int width) {
+        String warning = Component.translatable("message.totem.space_unit.route_refresh_required").getString();
+        extractor.fill(x - 4, y - 3, x + width + 4, y + 10, 0xE6332A18);
+        extractor.outline(x - 4, y - 3, width + 8, 13, 0xFFB9973E);
+        extractor.text(this.font, trimToWidth(warning, width), x, y, 0xFFFFD166);
+    }
+
+    private void drawRouteSummary(
+            GuiGraphicsExtractor extractor,
+            NexusTeleportRouteSummary route,
+            int x,
+            int y,
+            int width,
+            int mouseX,
+            int mouseY) {
+        List<String> lines = routePresentation(route);
+        int lineHeight = 10;
+        extractor.fill(x - 4, y - 3, x + width + 4, y + lines.size() * lineHeight + 2, 0xE61B222A);
+        extractor.outline(x - 4, y - 3, width + 8, lines.size() * lineHeight + 5, 0xFF4E7185);
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            extractor.text(this.font, trimToWidth(line, width), x, y + index * lineHeight,
+                    index == 0 ? 0xFF78C8E8 : 0xFFB8C0C8);
+        }
+        if (isInside(mouseX, mouseY, x, y, width, lines.size() * lineHeight)) {
+            extractor.setTooltipForNextFrame(Component.literal(String.join("\n", lines)), mouseX, mouseY);
+        }
+    }
+
+    private List<String> routePresentation(NexusTeleportRouteSummary route) {
+        String kind = Component.translatable(route.relays().isEmpty()
+                ? "message.totem.space_unit.route_direct"
+                : "message.totem.space_unit.route_relayed", route.relays().size()).getString();
+        if (!route.relays().isEmpty()) {
+            String relayNames = String.join(" → ", route.relays().stream()
+                    .map(NexusTeleportRouteSummary.Relay::name)
+                    .toList());
+            kind += " · " + Component.translatable("message.totem.space_unit.route_relay", relayNames).getString();
+        }
+        String time = Component.translatable(
+                "message.totem.space_unit.route_time",
+                seconds(route.selectedDurationTicks()),
+                seconds(route.directDurationTicks())).getString();
+        String interference = Component.translatable(
+                "message.totem.space_unit.route_interference",
+                route.aggregateInterferenceTicks()).getString();
+        String cost = Component.translatable(
+                "message.totem.space_unit.route_cost",
+                route.foodCost(), route.amethystShards()).getString();
+        String risk = Component.translatable(
+                "message.totem.space_unit.route_risk",
+                route.damageChancePercent(),
+                route.worstHorizontalDeviation(),
+                Math.round(route.weakestStability() * 100.0D)).getString();
+        return List.of(kind, time + " · " + interference, cost + " · " + risk);
+    }
+
+    private NexusTeleportRouteSummary selectedRouteSummary() {
+        if (this.selectedUnitId == null) return null;
+        return this.payload.routes().stream()
+                .filter(route -> route.targetUnitId().equals(this.selectedUnitId))
+                .map(SpaceUnitMapPayload.TargetRoute::summary)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean selectedRouteIsStale() {
+        SpaceUnitMapPayload.Entry selected = selectedEntry();
+        return selected != null
+                && selected.canTeleport()
+                && (selected.id().equals(this.pendingRouteTarget)
+                || selected.id().equals(this.unavailableRouteTarget)
+                || !this.payload.routes().isEmpty())
+                && selectedRouteSummary() == null;
     }
 
     private void drawQuoteIcons(
@@ -2388,7 +2538,10 @@ public class NexusSpaceUnitMapScreen extends NexusOwnedScreen {
             this.teleportButton.setWidth(FOOTER_BUTTON_WIDTH);
             SpaceUnitMapPayload.Entry selected = selectedEntry();
             this.teleportButton.visible = !this.showMaterials && canSelectTeleportDestination();
-            this.teleportButton.active = this.teleportButton.visible && selected != null && selected.canTeleport();
+            this.teleportButton.active = this.teleportButton.visible
+                    && selected != null
+                    && selected.canTeleport()
+                    && !selectedRouteIsStale();
         }
         if (this.refreshButton != null) {
             this.refreshButton.setX(refreshButtonX());

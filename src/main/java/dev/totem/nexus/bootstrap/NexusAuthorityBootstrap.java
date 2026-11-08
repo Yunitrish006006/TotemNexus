@@ -17,6 +17,7 @@ import dev.totem.nexus.space.NexusSpaceUnitAuthority;
 import dev.totem.nexus.space.NexusSpaceUnitRefreshNetworking;
 import dev.totem.nexus.space.NexusSoulboundTeleportItem;
 import dev.totem.nexus.space.NexusTeleportArrayExpansionRules;
+import dev.totem.nexus.space.NexusTeleportRouteJobManager;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -57,6 +58,7 @@ public final class NexusAuthorityBootstrap {
         NexusPayloadRegistration.registerDeathNodeAdminReceivers(new NexusDeathNodeAdminAuthority());
         NexusMapDetailNetworking.registerReceiver();
         NexusSpaceUnitRefreshNetworking.register();
+        NexusTeleportRouteJobManager.register();
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, damageSource, baseDamageTaken, damageTaken, blocked) -> {
             if (entity instanceof ServerPlayer player && damageTaken > 0.0F) {

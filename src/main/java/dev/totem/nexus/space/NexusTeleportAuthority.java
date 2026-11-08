@@ -19,6 +19,8 @@ public interface NexusTeleportAuthority {
     void disableDeathNodeFromBackpack(ServerPlayer player, ItemStack deathBackpack);
     boolean disableDeathNode(ServerPlayer player, ServerLevel level, UUID unitId);
     void sendMap(ServerPlayer player, String sourceType, UUID sourceUnitId);
+    void sendRoute(ServerPlayer player, String sourceType, UUID sourceUnitId, UUID targetUnitId);
+    void acceptRoute(ServerPlayer player, UUID targetUnitId, String routeFingerprint);
     void sendFriends(ServerPlayer player);
     void removeFriend(ServerPlayer player, UUID friendId);
     void startTeleport(ServerPlayer player, String sourceType, UUID sourceUnitId, UUID targetUnitId);

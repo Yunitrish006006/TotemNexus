@@ -82,4 +82,41 @@ class TeleportRouteReservationStoreTest {
         assertTrue(store.isStillValid(secondRoute,
                 List.of(new TeleportRouteReservationStore.Endpoint(endpoint, 1, 100)), 1));
     }
+
+    @Test
+    void revisionChangesOnlyWhenReservationStateChanges() {
+        TeleportRouteReservationStore store = new TeleportRouteReservationStore();
+        UUID endpoint = UUID.randomUUID();
+        UUID route = UUID.randomUUID();
+        var endpoints = List.of(new TeleportRouteReservationStore.Endpoint(endpoint, 1, 20));
+
+        assertEquals(0L, store.revision());
+        assertTrue(store.reserve(route, endpoints, 0));
+        assertEquals(1L, store.revision());
+        assertFalse(store.reserve(UUID.randomUUID(), endpoints, 0));
+        assertEquals(1L, store.revision());
+        assertTrue(store.scheduleRecovery(route, 10));
+        assertEquals(2L, store.revision());
+        store.expire(29);
+        assertEquals(2L, store.revision());
+        store.expire(30);
+        assertEquals(3L, store.revision());
+        store.clear();
+        assertEquals(3L, store.revision());
+    }
+
+    @Test
+    void acceptedRouteCanIgnoreOnlyItsOwnReservationDuringRevalidation() {
+        TeleportRouteReservationStore store = new TeleportRouteReservationStore();
+        UUID endpoint = UUID.randomUUID();
+        UUID acceptedRoute = UUID.randomUUID();
+        UUID otherRoute = UUID.randomUUID();
+        var endpointState = List.of(
+                new TeleportRouteReservationStore.Endpoint(endpoint, 2, 100));
+
+        assertTrue(store.reserve(acceptedRoute, endpointState, 0));
+        assertEquals(0, store.reservedSlotCountExcluding(endpoint, acceptedRoute));
+        assertTrue(store.reserve(otherRoute, endpointState, 0));
+        assertEquals(1, store.reservedSlotCountExcluding(endpoint, acceptedRoute));
+    }
 }

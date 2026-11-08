@@ -29,9 +29,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.LinkedHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class NexusSpaceUnitSavedData extends SavedData {
     public static final int DATA_VERSION = 2;
+    private static final int EDGE_GEOMETRY_CACHE_ENTRIES = 4_096;
+    private static final AtomicLong NEXT_GEOMETRY_EPOCH = new AtomicLong();
 
     public static final Codec<NexusSpaceUnitSavedData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("data_version", DATA_VERSION).forGetter(NexusSpaceUnitSavedData::dataVersion),
@@ -53,6 +56,13 @@ public class NexusSpaceUnitSavedData extends SavedData {
 
     private final int dataVersion;
     private final Map<UUID, NexusSpaceUnitRecord> unitsById = new HashMap<>();
+    // Separate linked index preserves existing lookup/iteration behaviour while capture steps
+    // visit records in O(1), without scanning empty hash buckets. Values share immutable records.
+    private final Map<UUID, NexusSpaceUnitRecord> snapshotRecords = new LinkedHashMap<>();
+    private Object recordRevision = new Object();
+    private long geometryEpoch = nextGeometryEpoch();
+    private final NexusTeleportEdgeGeometryCache edgeGeometryCache =
+            new NexusTeleportEdgeGeometryCache(EDGE_GEOMETRY_CACHE_ENTRIES);
     private final Map<GlobalPos, UUID> lodestoneUnitsByPosition = new HashMap<>();
     private static final TagKey<Block> SPACE_STRUCTURE_BLOCKS = blockTag("space_unit_structure_blocks");
     private static final TagKey<Block> SPACE_STRUCTURE_WORN_BLOCKS = blockTag("space_unit_structure_worn_blocks");
@@ -76,7 +86,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
     private NexusSpaceUnitSavedData(int dataVersion, List<NexusSpaceUnitRecord> units) {
         this.dataVersion = Math.max(dataVersion, DATA_VERSION);
         for (NexusSpaceUnitRecord unit : units) {
-            this.unitsById.put(unit.id(), unit);
+            storeRecord(unit);
             indexIfLodestone(unit);
         }
     }
@@ -105,6 +115,17 @@ public class NexusSpaceUnitSavedData extends SavedData {
     void forEachRecord(java.util.function.Consumer<NexusSpaceUnitRecord> visitor) {
         unitsById.values().forEach(visitor);
     }
+
+    /** Server-thread-only capture; creation does not traverse or copy registry records. */
+    NexusSpaceUnitRecordSnapshot.Capture beginRecordSnapshot() {
+        Object revision = recordRevision;
+        return new NexusSpaceUnitRecordSnapshot.Capture(snapshotRecords.values().iterator(),
+                () -> recordRevision == revision);
+    }
+
+    long geometryEpoch() { return geometryEpoch; }
+
+    NexusTeleportEdgeGeometryCache edgeGeometryCache() { return edgeGeometryCache; }
 
     public List<NexusSpaceUnitRecord> activeLodestones() {
         List<NexusSpaceUnitRecord> lodestones = new ArrayList<>();
@@ -164,7 +185,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
             if (existing != null && existing.isLodestoneAnchor() && existing.status() == SpaceUnitStatus.ACTIVE) {
                 SpaceStructureSnapshot snapshot = scanStructure(level, pos);
                 NexusSpaceUnitRecord updated = existing.withStructure(snapshot, level.getGameTime());
-                this.unitsById.put(updated.id(), updated);
+                storeRecord(updated);
                 setDirty();
                 return updated;
             }
@@ -228,7 +249,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
             return false;
         }
         NexusSpaceUnitRecord bound = unit.get().withBackpackId(backpackEntityId, gameTime);
-        this.unitsById.put(bound.id(), bound);
+        storeRecord(bound);
         setDirty();
         return true;
     }
@@ -239,7 +260,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         if (node == null || node.type() != SpaceUnitType.DEATH || node.status() != SpaceUnitStatus.ACTIVE
                 || !node.owner().equals(ownerId) || !node.backpackId().filter(entityId::equals).isPresent()) return false;
         if (!node.dimension().equals(dimension) || !node.pos().equals(position)) {
-            unitsById.put(nodeId, node.withLocation(dimension, position, tick));
+            storeRecord(node.withLocation(dimension, position, tick));
             setDirty();
         }
         return true;
@@ -255,7 +276,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord disabled = unit.get().withStatus(SpaceUnitStatus.DISABLED, gameTime);
-        this.unitsById.put(disabled.id(), disabled);
+        storeRecord(disabled);
         setDirty();
         NexusRecoveryGrace.invalidated(unitId);
         return true;
@@ -279,7 +300,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord disabled = unit.get().withStatus(SpaceUnitStatus.DISABLED, gameTime);
-        this.unitsById.put(disabled.id(), disabled);
+        storeRecord(disabled);
         setDirty();
         return true;
     }
@@ -300,7 +321,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         for (UUID unitId : unitIds) {
             NexusSpaceUnitRecord unit = this.unitsById.get(unitId);
             if (unit != null) {
-                this.unitsById.put(unit.id(), unit.withStatus(SpaceUnitStatus.DISABLED, gameTime));
+                storeRecord(unit.withStatus(SpaceUnitStatus.DISABLED, gameTime));
                 changed = true;
             }
         }
@@ -333,7 +354,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord updated = unit.get().withVisibility(visibility, gameTime);
-        this.unitsById.put(updated.id(), updated);
+        storeRecord(updated);
         indexIfLodestone(updated);
         setDirty();
         return Optional.of(updated);
@@ -353,7 +374,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord updated = unit.get().withName(name, gameTime);
-        this.unitsById.put(updated.id(), updated);
+        storeRecord(updated);
         indexIfLodestone(updated);
         setDirty();
         return Optional.of(updated);
@@ -375,7 +396,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord updated = unit.get().withAdministrator(targetPlayerId, enabled, gameTime);
-        this.unitsById.put(updated.id(), updated);
+        storeRecord(updated);
         indexIfLodestone(updated);
         setDirty();
         return Optional.of(updated);
@@ -397,7 +418,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord updated = unit.get().withAllowedPlayer(targetPlayerId, enabled, gameTime);
-        this.unitsById.put(updated.id(), updated);
+        storeRecord(updated);
         indexIfLodestone(updated);
         setDirty();
         return Optional.of(updated);
@@ -442,6 +463,9 @@ public class NexusSpaceUnitSavedData extends SavedData {
             return false;
         }
         this.unitsById.remove(unitId);
+        snapshotRecords.remove(unitId);
+        recordRevision = new Object();
+        geometryEpoch = nextGeometryEpoch();
         NexusRecoveryGrace.invalidated(unitId);
         setDirty();
         return true;
@@ -462,7 +486,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
         }
 
         NexusSpaceUnitRecord updated = unit.get().withStructure(scanStructure(level, unit.get().pos()), level.getGameTime());
-        this.unitsById.put(updated.id(), updated);
+        storeRecord(updated);
         indexIfLodestone(updated);
         setDirty();
         return Optional.of(updated);
@@ -546,9 +570,25 @@ public class NexusSpaceUnitSavedData extends SavedData {
     }
 
     public void put(NexusSpaceUnitRecord unit) {
-        this.unitsById.put(unit.id(), unit);
+        storeRecord(unit);
         indexIfLodestone(unit);
         setDirty();
+    }
+
+    private void storeRecord(NexusSpaceUnitRecord unit) {
+        // Prevent a caller-owned MutableBlockPos from changing a saved record without a write.
+        NexusSpaceUnitRecord stored = unit.pos() instanceof BlockPos.MutableBlockPos
+                ? unit.withLocation(unit.dimension(), unit.pos(), unit.updatedGameTime()) : unit;
+        unitsById.put(stored.id(), stored);
+        snapshotRecords.put(stored.id(), stored);
+        recordRevision = new Object();
+        geometryEpoch = nextGeometryEpoch();
+    }
+
+    private static long nextGeometryEpoch() {
+        long epoch = NEXT_GEOMETRY_EPOCH.incrementAndGet();
+        if (epoch < 0L) throw new IllegalStateException("Interference geometry epoch overflow");
+        return epoch;
     }
 
     private void indexIfLodestone(NexusSpaceUnitRecord unit) {
@@ -556,7 +596,7 @@ public class NexusSpaceUnitSavedData extends SavedData {
             return;
         }
 
-        GlobalPos globalPos = GlobalPos.of(unit.dimension(), unit.pos());
+        GlobalPos globalPos = GlobalPos.of(unit.dimension(), unit.pos().immutable());
         if (unit.status() == SpaceUnitStatus.ACTIVE) {
             this.lodestoneUnitsByPosition.put(globalPos, unit.id());
         } else if (unit.id().equals(this.lodestoneUnitsByPosition.get(globalPos))) {
@@ -585,6 +625,16 @@ public class NexusSpaceUnitSavedData extends SavedData {
         double resonance = stabilityPoints / 100.0D;
         resonance *= 1.0D - (wear * 0.35D);
         int tier = TeleportArrayMaterialStructurePolicy.tier(effectiveCapacity);
+        SpaceStructureSnapshot.GeometryState geometry = SpaceStructureSnapshot.GeometryState.capture(
+                lodestonePos,
+                scan.structuralPositions(),
+                position -> {
+                    TeleportArrayMaterialProfile profile = TeleportArrayMaterialProfiles.profileFor(
+                            level.getBlockState(position));
+                    return profile.validStructureMaterial()
+                            ? profile.attributes().structureCapacity()
+                            : SpaceStructureSnapshot.GeometryState.MIN_WEIGHT;
+                });
         Map<String, Integer> materialTotals = new LinkedHashMap<>();
         materialTotals.put("raw_structural_blocks", scan.rawStructuralBlocks());
         materialTotals.put("effective_structure_capacity", effectiveCapacity);
@@ -619,7 +669,8 @@ public class NexusSpaceUnitSavedData extends SavedData {
                         materialFamilyContributions(scan.familyContributions()),
                         totals.dimensionAffinity(),
                         scan.localExpansionPathCounts(),
-                        false)
+                        false),
+                geometry
         );
     }
 

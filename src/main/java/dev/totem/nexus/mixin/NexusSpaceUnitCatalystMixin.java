@@ -50,7 +50,9 @@ public abstract class NexusSpaceUnitCatalystMixin {
                 snapshot.environmentStability(),
                 snapshot.wear(),
                 snapshot.tier(),
-                catalystBlocks
+                catalystBlocks,
+                snapshot.material(),
+                snapshot.geometry()
         ));
     }
 }

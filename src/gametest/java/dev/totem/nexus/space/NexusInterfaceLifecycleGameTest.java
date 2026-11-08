@@ -1142,7 +1142,7 @@ public final class NexusInterfaceLifecycleGameTest {
                 Set.of(), Set.of(), SpaceStructureSnapshot.EMPTY, 1L, 1L);
     }
 
-    private static void putLodestone(
+    static void putLodestone(
             ServerLevel level,
             UUID unitId,
             UUID owner,
@@ -1536,7 +1536,7 @@ public final class NexusInterfaceLifecycleGameTest {
         throw new IllegalStateException("Could not allocate an unused GameTest MapId");
     }
 
-    private static ItemStack bindSingle(
+    static ItemStack bindSingle(
             GameTestHelper helper,
             net.minecraft.server.level.ServerPlayer player,
             ServerLevel level,

@@ -23,7 +23,9 @@ public final class NexusTeleportQuoteCalculator {
         double stability = sameUnit ? 1D : stability(source, target, sameDimension, distance);
         stability = clamp(stability + affinity / 100D, 0D, 1D);
         int baseFood = sameUnit ? 0 : materialFood(baseFood(target, sameDimension, distance), totals.foodEfficiency());
-        int basePrepare = sameUnit ? 0 : clamp(prepare(target, sameDimension, distance, stability) - totals.phaseSpeed(), 40, 300);
+        NexusTeleportDurationTerms duration = NexusTeleportDurationTerms.direct(
+                sameUnit, target.type, sameDimension, distance, stability, totals.phaseSpeed());
+        int basePrepare = duration.totalTicks();
         int baseDeviation = sameUnit ? 0 : clamp(deviation(stability) - totals.arrivalAccuracy()
                 - ((!sameDimension || distance > 0) ? totals.targetLock() : 0), 1, 96);
         int damage = sameUnit ? 0 : clamp(damage(source, target, sameDimension, distance, stability)
@@ -81,8 +83,6 @@ public final class NexusTeleportQuoteCalculator {
         return clamp(base - ((sourceUnits + targetUnits) / AmethystCatalystDiscount.CATALYST_BLOCKS_PER_SHARD),
                 AmethystCatalystDiscount.MINIMUM_CROSS_DIMENSION_COST, 64);
     }
-    private static int prepare(Target t, boolean same, int distance, double stability) { int value = 60 + (int) Math.round((1D - stability) * 80D) + (same ? Math.min(120, Math.max(0, distance / 32)) : 100);
-        return clamp(value + switch (t.type) { case DEATH -> 40; case PLAYER -> 50; case TEMPORARY -> 20; default -> 0; }, 40, 300); }
     private static int deviation(double stability) { return stability >= .95D ? 1 : stability >= .8D ? 3 : stability >= .6D ? 8 : stability >= .4D ? 20 : stability >= .2D ? 48 : 96; }
     private static int damage(Source s, Target t, boolean same, int distance, double stability) { double value = (1D-stability)*20D + (same ? Math.min(8D, distance/1500D) : 10D) + Math.max(0D, 1D-s.stability)*6D + t.wear*18D;
         value += switch(t.type) { case DEATH -> 8D; case PLAYER -> 10D; case TEMPORARY -> 4D; default -> 0D; }; if (s.type.equals("lodestone") && s.tier >= 2) value -= 3D; if (t.lodestone && t.tier >= 2) value -= 3D; return clamp((int)Math.round(value),0,60); }
