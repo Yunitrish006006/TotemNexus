@@ -3,6 +3,7 @@ package dev.totem.nexus.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.totem.nexus.mixin.NexusMapItemSavedDataInvoker;
 import dev.totem.nexus.network.NexusTeleportRouteSummary;
+import dev.totem.nexus.network.NexusTeleportRoutePayload;
 import dev.totem.nexus.network.SpaceUnitMapPayload;
 import dev.totem.nexus.space.TeleportInterfaceType;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -30,6 +31,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
     private static final UUID SOURCE_ID = UUID.fromString("00000000-0000-0000-0000-000000000401");
     private static final UUID COMPASS_TARGET_ID = UUID.fromString("00000000-0000-0000-0000-000000000411");
     private static final UUID MAP_TARGET_ID = UUID.fromString("00000000-0000-0000-0000-000000000402");
+    private static final UUID MAP_RELAY_ID = UUID.fromString("00000000-0000-0000-0000-000000000403");
     private static final int MAP_ID = 7401;
     private static final int MAP_SCALE_ONE_ID = 7402;
     private static final int MAP_SCALE_ZERO_ID = 7403;
@@ -78,10 +80,12 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             context.waitTicks(2);
             context.takeScreenshot("totem-nexus-map-detail-base");
             selectMapDestination(context);
-            context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
-                    .teleportButtonActiveForVisualTest());
+            planDirectMapRoute(context, "map-route-direct-v1");
             context.waitTicks(2);
             context.takeScreenshot("totem-nexus-map-coordinate-teleport");
+            applyRelayedMapRoute(context);
+            context.waitTicks(2);
+            context.takeScreenshot("totem-nexus-map-relayed-path");
             context.setScreen(() -> null);
             context.waitForScreen(null);
 
@@ -107,8 +111,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                     .renderedMapLabelsForVisualTest(
                             List.of("Home Nexus", "East Archive", "未命名 Nexus")));
             selectMapDestination(context);
-            context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
-                    .teleportButtonActiveForVisualTest());
+            planDirectMapRoute(context, "map-route-direct-zh-v1");
             context.waitTicks(2);
             context.takeScreenshot("totem-nexus-map-coordinate-teleport-zh-tw");
             context.setScreen(() -> null);
@@ -400,7 +403,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             screen.mouseClicked(click,false);screen.mouseReleased(click);
 
         });
-        context.waitFor(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).teleportButtonActiveForVisualTest());
+        context.waitFor(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).autoRouteButtonActiveForVisualTest());
         context.getInput().pressKey(InputConstants.KEY_DOWN);
         context.runOnClient(client -> {
             var screen=(NexusSpaceUnitMapScreen)client.gui.screen();
@@ -556,8 +559,21 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             if (!SOURCE_ID.equals(screen.selectedUnitIdForVisualTest())) {
                 throw new AssertionError("Dragging from an unselected Nexus marker incorrectly selected it");
             }
+            if (!screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0))) {
+                throw new AssertionError("Nexus map keyboard destination cycling was not consumed");
+            }
+            if (screen.autoRouteButtonActiveForVisualTest()) {
+                throw new AssertionError("Keyboard selection incorrectly became the Auto Route target");
+            }
 
             point = screen.mapEntryCenterForVisualTest(MAP_TARGET_ID);
+            if (point.length != 2 || !screen.mouseClicked(new MouseButtonEvent(
+                    point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, 0)), false)) {
+                throw new AssertionError("Nexus map right click was not consumed for favorite toggling");
+            }
+            if (screen.autoRouteButtonActiveForVisualTest()) {
+                throw new AssertionError("Right click incorrectly became the Auto Route target");
+            }
             if (point.length != 2 || !screen.mouseClicked(new MouseButtonEvent(
                     point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false)) {
                 throw new AssertionError("Nexus map left click was not consumed for destination selection");
@@ -568,6 +584,58 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             }
             if (!MAP_TARGET_ID.equals(screen.selectedUnitIdForVisualTest())) {
                 throw new AssertionError("Nexus map left click selected a different destination");
+            }
+            if (!screen.autoRouteButtonActiveForVisualTest() || screen.teleportButtonActiveForVisualTest()) {
+                throw new AssertionError("Map click did not require explicit automatic route planning");
+            }
+        });
+    }
+
+    private static void planDirectMapRoute(ClientGameTestContext context, String fingerprint) {
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            int[] button = screen.autoRouteButtonCenterForVisualTest();
+            if (button.length != 2 || !screen.autoRouteButtonActiveForVisualTest()) {
+                throw new AssertionError("Auto Route was not actionable for the last clicked map target");
+            }
+            ObserverPacketProbe.reset();
+            var click = new MouseButtonEvent(
+                    button[0], button[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+            screen.mouseClicked(click, false);
+            screen.mouseReleased(click);
+            if (ObserverPacketProbe.sends() != 1) {
+                throw new AssertionError("Auto Route did not send exactly one route request");
+            }
+        });
+        context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
+                .autoRouteButtonActiveForVisualTest());
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            screen.applyRoutePayload(new NexusTeleportRoutePayload(
+                    "lodestone", SOURCE_ID, MAP_TARGET_ID,
+                    new NexusTeleportRouteSummary(
+                            true, List.of(), 100, 100, 0, 2, 0, 0, 0, 0.95D, fingerprint)));
+        });
+        context.waitFor(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            var path = screen.routePathForVisualTest();
+            return screen.teleportButtonActiveForVisualTest()
+                    && path != null && path.edges().size() == 1 && !path.partial();
+        });
+    }
+
+    private static void applyRelayedMapRoute(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            screen.applyRoutePayload(new NexusTeleportRoutePayload(
+                    "lodestone", SOURCE_ID, MAP_TARGET_ID,
+                    new NexusTeleportRouteSummary(
+                            true,
+                            List.of(new NexusTeleportRouteSummary.Relay(MAP_RELAY_ID, "Canal Relay")),
+                            180, 120, 20, 4, 0, 4, 2, 0.90D, "map-route-relayed-v1")));
+            var path = screen.routePathForVisualTest();
+            if (path == null || path.edges().size() != 2 || path.partial()) {
+                throw new AssertionError("Relayed route was not projected in server order");
             }
         });
     }
@@ -844,7 +912,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                         entry(MAP_TARGET_ID,
                                 "East Archive", 28, -20,
                                 "message.totem.space_unit.interface_bonus.filled_map.active", true),
-                        entry(UUID.fromString("00000000-0000-0000-0000-000000000403"),
+                        entry(MAP_RELAY_ID,
                                 "", -32, 26,
                                 "message.totem.space_unit.interface_bonus.filled_map.active", true)));
     }

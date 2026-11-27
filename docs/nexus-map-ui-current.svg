@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="1920" height="1080" viewBox="0 0 1920 1080">
+  <title>TotemNexus current teleport map UI — 1920×1080, GUI scale 2</title>
+  <desc>Editable vector reconstruction of the existing TotemNexus map screen. Groups are named for UI redesign work.</desc>
+
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#263245"/>
+      <stop offset="1" stop-color="#3b4657"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#171b20"/>
+      <stop offset="1" stop-color="#101318"/>
+    </linearGradient>
+    <linearGradient id="button" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a8a8a8"/>
+      <stop offset="0.52" stop-color="#777"/>
+      <stop offset="1" stop-color="#555"/>
+    </linearGradient>
+    <linearGradient id="buttonHover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c7c7c7"/>
+      <stop offset="0.52" stop-color="#929292"/>
+      <stop offset="1" stop-color="#656565"/>
+    </linearGradient>
+    <pattern id="grassTiles" width="72" height="72" patternUnits="userSpaceOnUse">
+      <rect width="72" height="72" fill="#6e9f2e"/>
+      <rect width="36" height="36" fill="#7fb536"/>
+      <rect x="36" y="36" width="36" height="36" fill="#567c25"/>
+      <rect x="52" y="8" width="20" height="28" fill="#638f29"/>
+    </pattern>
+    <pattern id="waterTiles" width="72" height="72" patternUnits="userSpaceOnUse">
+      <rect width="72" height="72" fill="#343bdd"/>
+      <rect width="36" height="36" fill="#3d44f2"/>
+      <rect x="36" y="36" width="36" height="36" fill="#2c32c5"/>
+    </pattern>
+    <pattern id="sandTiles" width="72" height="72" patternUnits="userSpaceOnUse">
+      <rect width="72" height="72" fill="#eadb93"/>
+      <rect width="36" height="36" fill="#f6e8a3"/>
+      <rect x="36" y="36" width="36" height="36" fill="#c8ba78"/>
+    </pattern>
+    <filter id="textShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="2" dy="2" stdDeviation="0" flood-color="#000" flood-opacity="1"/>
+    </filter>
+    <filter id="routeGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="mapClip"><rect x="344" y="260" width="1232" height="526"/></clipPath>
+    <style><![CDATA[
+      .pixel-text { font-family: "Minecraft Seven", "Minecraft", "Courier New", monospace; fill: #f4f4f4; font-size: 20px; filter: url(#textShadow); }
+      .small { font-size: 18px; }
+      .muted { fill: #bdbdbd; }
+      .green { fill: #75e79a; }
+      .cyan { fill: #66d8ff; }
+      .gold { fill: #ffcf45; }
+      .button-label { font-family: "Minecraft Seven", "Minecraft", "Courier New", monospace; fill: #fff; font-size: 20px; text-anchor: middle; dominant-baseline: middle; filter: url(#textShadow); }
+      .button-frame { fill: url(#button); stroke: #111; stroke-width: 2; }
+      .button-inner { fill: none; stroke: #ddd; stroke-width: 1; }
+      .node-label { font-family: "Minecraft Seven", "Minecraft", "Courier New", monospace; fill: #eee; font-size: 19px; filter: url(#textShadow); }
+    ]]></style>
+  </defs>
+
+  <g id="background-world" inkscape:groupmode="layer" inkscape:label="01 Background world">
+    <rect width="1920" height="1080" fill="url(#sky)"/>
+    <rect y="562" width="1920" height="518" fill="#11190d"/>
+    <path d="M0 562H1370L1440 535L1510 536L1560 564H1920V1080H0Z" fill="#0d150a" opacity=".9"/>
+    <g id="player-hud" opacity=".65">
+      <text x="0" y="998" class="pixel-text muted">Your Totem Starter Guide has been added to your inventory.</text>
+      <g transform="translate(780 1000)">
+        <g fill="#a92028" stroke="#23070a" stroke-width="2">
+          <path d="M0 8c0-9 13-10 13 0 0-10 13-9 13 0 0 8-13 16-13 16S0 16 0 8Z"/>
+        </g>
+      </g>
+      <rect x="776" y="1032" width="368" height="48" fill="#090909" stroke="#777" stroke-width="2"/>
+      <g fill="#171717" stroke="#3c3c3c" stroke-width="2">
+        <rect x="782" y="1038" width="38" height="36"/><rect x="822" y="1038" width="38" height="36"/>
+        <rect x="862" y="1038" width="38" height="36"/><rect x="902" y="1038" width="38" height="36"/>
+        <rect x="942" y="1038" width="38" height="36"/><rect x="982" y="1038" width="38" height="36"/>
+        <rect x="1022" y="1038" width="38" height="36"/><rect x="1062" y="1038" width="38" height="36"/>
+        <rect x="1102" y="1038" width="36" height="36"/>
+      </g>
+    </g>
+  </g>
+
+  <g id="window" inkscape:groupmode="layer" inkscape:label="02 Main window">
+    <rect x="320" y="180" width="1280" height="720" fill="url(#panel)" stroke="#6e7885" stroke-width="2"/>
+    <rect x="322" y="182" width="1276" height="716" fill="none" stroke="#242b33" stroke-width="2"/>
+  </g>
+
+  <g id="header" inkscape:groupmode="layer" inkscape:label="03 Header">
+    <text x="344" y="213" class="pixel-text">Space Unit Map</text>
+    <g id="lodestone-icon" transform="translate(646 184)">
+      <rect width="30" height="30" fill="#d4c59a" stroke="#fff"/>
+      <path d="M6 26 10 4l9 6 6-5-4 12 5 6-12-2Z" fill="#57c43f" stroke="#173e1a" stroke-width="2"/>
+      <path d="m11 22 5-9 6 4-4 8Z" fill="#3535de"/>
+    </g>
+    <text x="680" y="212" class="pixel-text muted">Lodestone: Home Nexus | Nexus Map | 3 target(s)</text>
+
+    <g id="header-buttons">
+      <g id="materials-button">
+        <rect x="1292" y="197" width="152" height="34" class="button-frame"/><rect x="1295" y="200" width="146" height="28" class="button-inner"/>
+        <text x="1368" y="215" class="button-label">Materials</text>
+      </g>
+      <g id="friends-button">
+        <rect x="1452" y="197" width="124" height="34" class="button-frame"/><rect x="1455" y="200" width="118" height="28" class="button-inner"/>
+        <text x="1514" y="215" class="button-label">Friends</text>
+      </g>
+    </g>
+  </g>
+
+  <g id="map-viewport" inkscape:groupmode="layer" inkscape:label="04 Map viewport">
+    <rect x="344" y="260" width="1232" height="526" fill="#090c10" stroke="#59636d" stroke-width="2"/>
+    <g clip-path="url(#mapClip)">
+      <g id="terrain" inkscape:label="Editable terrain">
+        <rect x="704" y="272" width="512" height="512" fill="url(#grassTiles)"/>
+        <path d="M704 272H810V322H790V375H742V426H775V512H742V580H888V784H704Z" fill="url(#waterTiles)"/>
+        <path d="M888 645H1216V784H888V694H925V645Z" fill="url(#sandTiles)"/>
+        <path d="M955 390h45v-26h62v22h35v44h20v62h-31v34h-92v-22h-38v-58h-18v-35Z" fill="#656565"/>
+        <path d="M1012 378h52v40h-40v48h-54v-58h42Z" fill="#737373" opacity=".72"/>
+      </g>
+
+      <g id="route-lines" inkscape:groupmode="layer" inkscape:label="Route lines">
+        <path id="route-source-to-relay-glow" d="M961 528 L1012 480" fill="none" stroke="#41d7ff" stroke-width="10" opacity=".35" filter="url(#routeGlow)"/>
+        <path id="route-source-to-relay" d="M961 528 L1012 480" fill="none" stroke="#58dcff" stroke-width="4"/>
+        <path id="route-relay-to-target-glow" d="M1012 480 L989 502" fill="none" stroke="#7cff65" stroke-width="10" opacity=".35" filter="url(#routeGlow)"/>
+        <path id="route-relay-to-target" d="M1012 480 L989 502" fill="none" stroke="#8cff6e" stroke-width="4"/>
+      </g>
+
+      <g id="map-nodes" inkscape:groupmode="layer" inkscape:label="Map nodes">
+        <g id="node-target-east-archive">
+          <circle cx="989" cy="502" r="8" fill="#eb3535" stroke="#120000" stroke-width="3"/>
+          <text x="922" y="495" class="node-label">East Archive</text>
+        </g>
+        <g id="node-relay-canal">
+          <circle cx="1012" cy="480" r="7" fill="#ffd34b" stroke="#332500" stroke-width="3"/>
+          <text x="1024" y="474" class="node-label gold">Canal Relay</text>
+        </g>
+        <g id="node-source-home-nexus">
+          <circle cx="961" cy="528" r="7" fill="#4b74ff" stroke="#07102d" stroke-width="3"/>
+          <text x="974" y="535" class="node-label">Home Nexus</text>
+        </g>
+        <g id="node-unnamed">
+          <circle cx="929" cy="553" r="7" fill="#ef3232" stroke="#2c0000" stroke-width="3"/>
+          <text x="939" y="561" class="node-label">Unnamed Nexus</text>
+        </g>
+      </g>
+
+      <g id="map-filter-buttons">
+        <g id="private-filter">
+          <rect x="1345" y="270" width="110" height="34" fill="#292929" stroke="#050505" stroke-width="2"/>
+          <text x="1400" y="288" class="button-label muted">Private</text>
+        </g>
+        <g id="favorite-filter">
+          <rect x="1468" y="270" width="94" height="34" class="button-frame"/><rect x="1471" y="273" width="88" height="28" class="button-inner"/>
+          <text x="1515" y="288" class="button-label">Fav</text>
+        </g>
+      </g>
+
+      <g id="node-tooltip" inkscape:label="Hover tooltip">
+        <rect x="978" y="509" width="425" height="30" fill="#100112" fill-opacity=".94" stroke="#5f006f" stroke-width="2"/>
+        <text x="987" y="531" class="pixel-text small">Home Nexus · overworld — click to select</text>
+      </g>
+    </g>
+  </g>
+
+  <g id="map-instructions" inkscape:groupmode="layer" inkscape:label="05 Map instructions">
+    <text x="354" y="760" class="pixel-text small">Drag: pan | Scroll: zoom 100% | Arrows / click: select</text>
+    <text x="354" y="782" class="pixel-text small">PgDn: next targets | Home: first targets</text>
+  </g>
+
+  <g id="route-detail" inkscape:groupmode="layer" inkscape:label="06 Selected route details">
+    <rect x="336" y="746" width="1247" height="70" fill="#1d2c36" fill-opacity=".9" stroke="#6090aa" stroke-width="2"/>
+    <text x="343" y="770" class="pixel-text cyan">Relayed route · 1 stops · via Canal Relay</text>
+    <text x="343" y="792" class="pixel-text small">Time: 6s selected · 9s direct | Aggregate interference: 20 ticks</text>
+    <text x="343" y="812" class="pixel-text small">Cost: 4 food · 0 amethyst | Risk: 4% damage · 3 drift · 98% stability</text>
+  </g>
+
+  <g id="selection-status" inkscape:groupmode="layer" inkscape:label="07 Selection status">
+    <text x="344" y="835" class="pixel-text small">East Archive | Lodestone | minecraft:overworld @ 28, ...</text>
+    <g id="material-icons" transform="translate(344 842)">
+      <rect width="40" height="34" fill="#171717" stroke="#555"/>
+      <circle cx="20" cy="17" r="7" fill="#ff7b22" stroke="#fff19b" stroke-width="3"/>
+      <rect x="44" width="40" height="34" fill="#171717" stroke="#555"/>
+      <path d="M57 27 70 8l7 6-13 17Z" fill="#e68d11"/>
+      <rect x="88" width="40" height="34" fill="#171717" stroke="#555"/>
+      <circle cx="108" cy="17" r="10" fill="#70351f"/>
+      <rect x="132" width="40" height="34" fill="#171717" stroke="#555"/>
+      <path d="m147 27 10-23 10 7-12 20Z" fill="#c76cff"/>
+      <rect x="176" width="40" height="34" fill="#171717" stroke="#555"/>
+      <circle cx="196" cy="17" r="11" fill="#f1c400" stroke="#fff" stroke-width="3"/>
+      <rect x="220" width="40" height="34" fill="#171717" stroke="#555"/>
+      <circle cx="240" cy="17" r="11" fill="#bfbfbf"/><circle cx="240" cy="17" r="6" fill="#292929"/>
+      <rect x="264" width="40" height="34" fill="#171717" stroke="#555"/>
+      <circle cx="284" cy="17" r="10" fill="#2ec6c7" stroke="#064d50" stroke-width="3"/>
+      <rect x="308" width="40" height="34" fill="#171717" stroke="#555"/>
+      <path d="m317 10 14-7 12 8-2 16-18 3-9-10Z" fill="#777"/>
+    </g>
+    <text x="344" y="895" class="pixel-text small green">Map coverage active: food and elevation −20% | Private target</text>
+  </g>
+
+  <g id="footer-actions" inkscape:groupmode="layer" inkscape:label="08 Footer action buttons">
+    <g id="calibrate-button" opacity=".62">
+      <rect x="908" y="855" width="124" height="36" class="button-frame"/><rect x="911" y="858" width="118" height="30" class="button-inner"/>
+      <text x="970" y="874" class="button-label">Calibrate</text>
+    </g>
+    <g id="auto-route-button">
+      <rect x="1044" y="855" width="124" height="36" fill="url(#buttonHover)" stroke="#111" stroke-width="2"/>
+      <rect x="1047" y="858" width="118" height="30" class="button-inner"/>
+      <text x="1106" y="874" class="button-label">Auto Route</text>
+    </g>
+    <g id="teleport-button">
+      <rect x="1180" y="855" width="124" height="36" class="button-frame"/><rect x="1183" y="858" width="118" height="30" class="button-inner"/>
+      <text x="1242" y="874" class="button-label">Teleport</text>
+    </g>
+    <g id="refresh-button">
+      <rect x="1316" y="855" width="124" height="36" class="button-frame"/><rect x="1319" y="858" width="118" height="30" class="button-inner"/>
+      <text x="1378" y="874" class="button-label">Refresh</text>
+    </g>
+    <g id="done-button">
+      <rect x="1452" y="855" width="124" height="36" class="button-frame"/><rect x="1455" y="858" width="118" height="30" class="button-inner"/>
+      <text x="1514" y="874" class="button-label">Done</text>
+    </g>
+  </g>
+
+  <g id="editing-guides" inkscape:groupmode="layer" inkscape:label="09 Editing guides (hidden)" display="none">
+    <rect x="320" y="180" width="1280" height="720" fill="none" stroke="#ff00ff" stroke-dasharray="8 8"/>
+    <line x1="960" y1="180" x2="960" y2="900" stroke="#00ffff" stroke-dasharray="6 6"/>
+    <text x="330" y="172" font-family="sans-serif" font-size="14" fill="#ff00ff">1280 × 720 UI bounds</text>
+  </g>
+</svg>

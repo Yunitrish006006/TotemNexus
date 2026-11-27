@@ -1717,6 +1717,10 @@ public final class NexusSpaceUnitAuthority {
         }
 
         boolean changed = discovery(level.getServer()).markDiscovered(player.getUUID(), record.id());
+        if (heldMap && !changed) {
+            openLodestoneMap(player, hand, record.id());
+            return InteractionResult.SUCCESS;
+        }
         notify(player, Component.translatable(changed
                 ? "message.totem.space_unit.discovered"
                 : "message.totem.space_unit.already_discovered",

@@ -278,6 +278,15 @@ public final class NexusObserverProviderClientGameTest implements FabricClientGa
                                 teleport[0], teleport[1],
                                 new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))),
                         "Observer route acceptance release was not consumed");
+                int[] autoRoute = map.autoRouteButtonCenterForVisualTest();
+                require(autoRoute.length == 2 && map.mouseClicked(new MouseButtonEvent(
+                                autoRoute[0], autoRoute[1],
+                                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false),
+                        "Observer automatic route input was not consumed");
+                require(map.mouseReleased(new MouseButtonEvent(
+                                autoRoute[0], autoRoute[1],
+                                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))),
+                        "Observer automatic route release was not consumed");
                 require(java.util.Arrays.equals(before, map.mapViewForVisualTest())
                                 && java.util.Objects.equals(selection, map.observerSelectedUnitId()),
                         "Observer input mutated map viewport or selection");

@@ -429,6 +429,20 @@ public final class NexusInterfaceLifecycleGameTest {
                 helper.fail("A supported bound interface could not discover an accessible lodestone");
                 return;
             }
+            if (map) {
+                NexusSpaceUnitAuthority.handleLodestoneActivation(
+                        owner, level, InteractionHand.MAIN_HAND, discoveredAnchor, resolved);
+                var selectedSource = NexusSpaceUnitAuthority.currentInterfaceContext(owner).orElse(null);
+                var selectedMap = NexusSpaceUnitAuthority.currentMapPayload(owner).orElse(null);
+                if (selectedSource == null || !selectedSource.matchesSource(
+                        NexusSpaceUnitAuthority.SOURCE_TYPE_LODESTONE, discoveredId)
+                        || selectedMap == null
+                        || !selectedMap.sourceType().equals(NexusSpaceUnitAuthority.SOURCE_TYPE_LODESTONE)
+                        || !selectedMap.sourceUnitId().equals(discoveredId)) {
+                    helper.fail("An explored lodestone clicked with a filled map did not become the map source");
+                    return;
+                }
+            }
             NexusSpaceUnitAuthority.clearInterfaceContext(owner.getUUID());
         }
         owner.discard();
