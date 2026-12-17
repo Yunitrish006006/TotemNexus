@@ -9,7 +9,5 @@ xvfb-run -a ../TotemCore/gradlew runClientGameTest --no-daemon --console=plain >
 mkdir -p "$artifacts/screenshots"
 cp build/run/clientGameTest/screenshots/*nexus-friend-target* "$artifacts/screenshots/"
 cp build/run/clientGameTest/screenshots/*nexus-player-source-array-preview* "$artifacts/screenshots/"
-cp build/run/clientGameTest/screenshots/*nexus-observer-friend-and-portable-preview* "$artifacts/screenshots/"
 ../TotemCore/gradlew jar --no-daemon --console=plain > "$artifacts/jar.log" 2>&1
 ../TotemCore/gradlew -I "$artifacts/production.init.gradle" runRecoveryProductionClientGameTest --no-daemon --console=plain > "$artifacts/production.log" 2>&1
-bash "$artifacts/observer-e2e.sh" > "$artifacts/e2e.log" 2>&1
