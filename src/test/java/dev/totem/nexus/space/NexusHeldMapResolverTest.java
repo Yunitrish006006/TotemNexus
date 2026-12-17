@@ -27,17 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NexusHeldMapResolverTest {
     @BeforeAll
-    static void bootstrapMinecraftRegistries() {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
-        RegistryAccess.Frozen builtInLookup = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
-        Set<?> builtInRegistryKeys = builtInLookup.listRegistryKeys().collect(Collectors.toSet());
-        HolderLookup.Provider lookup = HolderLookup.Provider.create(Stream.concat(
-                builtInLookup.listRegistries(),
-                VanillaRegistries.createWorldLookup().listRegistries()
-                        .filter(registry -> !builtInRegistryKeys.contains(registry.key()))));
-        BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(lookup).forEach(initializer -> initializer.apply());
-        Bootstrap.validate();
+    static void bootstrapMinecraftRegistries() throws Exception {
+        VanillaTestBootstrap.initialize();
     }
 
     @Test

@@ -9,7 +9,10 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.state.MapRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
@@ -29,11 +32,19 @@ public final class NexusMapOverviewClient {
     private static final class Entry {
         final Key key;
         final Identifier textureId = Identifier.fromNamespaceAndPath("totem", "map_overview/"+UUID.randomUUID());
-        DynamicTexture texture;
+        OverviewTexture texture;
         MapOverviewPayload payload;
         RequestMapOverviewPayload pending;
         long seen, sent=-100, received=-1000;
         Entry(Key key) { this.key=key; }
+    }
+    public static final class OverviewTexture implements AutoCloseable {
+        private final NativeImage pixels = new NativeImage(128, 128, true);
+        private final TextureResources resources = TextureResources.from2dImage(() -> "Nexus map overview", pixels);
+
+        public NativeImage getPixels() { return pixels; }
+        private void upload() { pixels.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), resources.texture()); }
+        @Override public void close() { resources.close(); pixels.close(); }
     }
     private NexusMapOverviewClient() {}
     public static void register() {
@@ -55,7 +66,7 @@ public final class NexusMapOverviewClient {
     }
     public static void clear() {
         var manager=Minecraft.getInstance().getTextureManager();
-        for(var entry:ENTRIES.values())if(entry.texture!=null)manager.release(entry.textureId);
+        for(var entry:ENTRIES.values())if(entry.texture!=null) { manager.release(entry.textureId); entry.texture.close(); }
         ENTRIES.clear();level=null;ticks=0;
     }
     private static Key key(ItemStack stack,int frame) {
@@ -83,7 +94,7 @@ public final class NexusMapOverviewClient {
         while(iterator.hasNext()) {
             var entry=iterator.next();
             if(!valid(entry.key)||ticks-entry.seen>100) {
-                if(entry.texture!=null)mc.getTextureManager().release(entry.textureId);
+                if(entry.texture!=null) { mc.getTextureManager().release(entry.textureId); entry.texture.close(); }
                 iterator.remove();
             }
         }
@@ -117,8 +128,9 @@ public final class NexusMapOverviewClient {
             var corrected=geometry(payload,base);
             if(corrected!=base)level.overrideMapData(new net.minecraft.world.level.saveddata.maps.MapId(entry.key.map),corrected);
             if(entry.texture==null) {
-                entry.texture=new DynamicTexture("Nexus map overview",128,128,true);
-                Minecraft.getInstance().getTextureManager().register(entry.textureId,entry.texture);
+                entry.texture=new OverviewTexture();
+                Minecraft.getInstance().getTextureManager().registerProvider(entry.textureId,
+                        new ExternalTextureProvider(entry.texture.resources));
             }
             byte[] colors=payload.colors();var pixels=entry.texture.getPixels();
             for(int i=0;i<colors.length;i++)pixels.setPixel(i&127,i>>>7,MapColor.getColorFromPackedId(Byte.toUnsignedInt(colors[i])));
@@ -168,7 +180,7 @@ public final class NexusMapOverviewClient {
         return true;
     }
     public static int entryCountForTest() { return ENTRIES.size(); }
-    public static DynamicTexture textureForTest(ItemStack stack,int frame) {
+    public static OverviewTexture textureForTest(ItemStack stack,int frame) {
         var entry=ENTRIES.get(key(stack,frame));return entry==null?null:entry.texture;
     }
     public static boolean readyForTest(ItemStack stack,int frame) {

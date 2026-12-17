@@ -1,10 +1,10 @@
 package dev.totem.nexus.space;
 
-import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.ParseContext;
 import dev.totem.nexus.network.RequestDeathNodeAdminPayload;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,13 +23,12 @@ public final class NexusDeathNodeAdminAuthorizationGameTest {
         NexusSpaceUnitRecord node = units(level).createDeathUnit(level, helper.absolutePos(NODE_POS), player);
 
         try {
-            CommandNode<CommandSourceStack> root = level.getServer().getCommands().getDispatcher()
-                    .getRoot().getChild("totem");
-            require(helper, root != null && root.canUse(player.createCommandSourceStack()),
-                    "Normal player cannot use the shared /totem command root");
-            CommandNode<CommandSourceStack> deathNodes = root.getChild("deathnodes");
-            require(helper, deathNodes != null && deathNodes.canUse(player.createCommandSourceStack()),
-                    "Normal player cannot open /totem deathnodes");
+            try {
+                level.getServer().getCommands().parseBox()
+                        .parse("totem deathnodes", ParseContext.of(player.createCommandSourceStack())).unpack();
+            } catch (CommandSyntaxException exception) {
+                throw helper.assertionException("Normal player cannot use /totem deathnodes: " + exception.getMessage());
+            }
 
             boolean snapshotSent = NexusDeathNodeAdminService.sendSnapshot(
                     player,

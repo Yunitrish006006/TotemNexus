@@ -25,6 +25,8 @@ public final class NexusPayloadRegistration {
         PayloadTypeRegistry.serverboundPlay().register(RequestMapOverviewPayload.TYPE, RequestMapOverviewPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RequestAccessPlayersPayload.TYPE, RequestAccessPlayersPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RequestSpaceUnitMapPayload.TYPE, RequestSpaceUnitMapPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(RequestNexusRefreshV2Payload.TYPE, RequestNexusRefreshV2Payload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(RequestNexusTeleportRouteV2Payload.TYPE, RequestNexusTeleportRouteV2Payload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 RequestNexusTeleportRoutePayload.TYPE,
                 RequestNexusTeleportRoutePayload.CODEC);
@@ -59,6 +61,8 @@ public final class NexusPayloadRegistration {
         PayloadTypeRegistry.clientboundPlay().register(MapOverviewPayload.TYPE, MapOverviewPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(AccessPlayersPayload.TYPE, AccessPlayersPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SpaceUnitMapPayload.TYPE, SpaceUnitMapPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(NexusRefreshV2Payload.TYPE, NexusRefreshV2Payload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(NexusTeleportRouteV2Payload.TYPE, NexusTeleportRouteV2Payload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(
                 NexusTeleportRoutePayload.TYPE,
                 NexusTeleportRoutePayload.CODEC);
@@ -98,6 +102,10 @@ public final class NexusPayloadRegistration {
                 (payload, context) -> context.server().execute(() -> handler.requestMap(context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(RequestNexusTeleportRoutePayload.TYPE,
                 (payload, context) -> context.server().execute(() -> handler.requestRoute(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(RequestNexusRefreshV2Payload.TYPE,
+                (payload, context) -> context.server().execute(() -> dev.totem.nexus.space.NexusSpaceUnitAuthority.refreshMapV2(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(RequestNexusTeleportRouteV2Payload.TYPE,
+                (payload, context) -> context.server().execute(() -> dev.totem.nexus.space.NexusSpaceUnitAuthority.sendTeleportRouteV2(context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(AcceptNexusTeleportRoutePayload.TYPE,
                 (payload, context) -> context.server().execute(() -> handler.acceptRoute(context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(RequestSpaceUnitFriendsPayload.TYPE,

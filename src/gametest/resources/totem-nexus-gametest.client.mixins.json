@@ -3,7 +3,8 @@
   "package": "dev.totem.nexus.gametest.mixin.client",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "ObserverPacketProbeMixin"
+    "ClientPacketProbeMixin",
+    "RouteResponseProbeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

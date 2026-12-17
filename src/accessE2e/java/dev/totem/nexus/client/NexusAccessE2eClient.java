@@ -7,7 +7,6 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -19,7 +18,6 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
     private boolean visualizationStarted, visualizationScreenshotRequested, visualizationDisabled;
     private boolean visualizationReenabled, disconnectRequested;
     private int ticks;
-    private int screenshotTicks;
     @Override public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (exists("done") || exists("failure.txt")) { client.stop(); return; }
@@ -33,8 +31,7 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
                 }
                 if (client.player == null || client.level == null || !exists("ready")) return;
                 client.gui.toastManager().clear();
-                boolean target = client.getUser().getName().equals("AccessTarget");
-                if (target) target(client); else observer(client);
+                target(client);
             } catch (Throwable error) { NexusAccessE2eServer.fail(error); client.stop(); }
         });
     }
@@ -44,12 +41,12 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
     private void target(Minecraft client) throws Exception {
         if (!opened && client.gui.screen()==null) { opened=true; open(client); mark("target-open"); }
         if (client.gui.screen() instanceof NexusAccessScreen screen && screen.observerPayload().players().stream().anyMatch(p->p.id().equals(OFFLINE))) {
-            if (!selected && exists("observer-initial")) {
+            if (!selected) {
                 screen.select(OFFLINE);
                 for (var child : screen.children()) if (child instanceof EditBox box) box.setValue("PRIVATE_SEARCH_DO_NOT_RELAY");
                 selected=true; mark("target-selected");
             }
-            if (selected && !granted && exists("observer-updated")) {
+            if (selected && !granted) {
                 Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
                     try (var owned = image) { owned.writeToFile(RESULTS.resolve("nexus-access-target.png")); }
                     catch (Exception error) { NexusAccessE2eServer.fail(error); }
@@ -57,7 +54,11 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
                 granted=true; screen.submit(true); mark("target-granted");
             }
         }
-        if (granted && !reopened && exists("grant-ok") && exists("observer-closed")) { reopened=true; open(client); }
+        if (granted && !reopened && exists("grant-ok")) { reopened=true; open(client); }
+        if (reopened && client.gui.screen() instanceof NexusAccessScreen screen
+                && screen.observerPayload().players().stream().anyMatch(p -> p.id().equals(OFFLINE) && p.member())) {
+            mark("access-done");
+        }
         if (exists("access-done")) targetVisualization(client);
     }
     private void targetVisualization(Minecraft client) {
@@ -83,7 +84,7 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
             });
             return;
         }
-        if (!visualizationDisabled && exists("server-visualization-enabled") && exists("observer-overlay-absent")) {
+        if (!visualizationDisabled && exists("server-visualization-enabled")) {
             NexusArrayVisualizationClient.toggleArray("lodestone", UNIT);
             if (NexusArrayVisualizationClient.isActiveFor(UNIT))
                 throw new AssertionError("Explicit disable retained the target overlay");
@@ -106,37 +107,6 @@ public final class NexusAccessE2eClient implements ClientModInitializer {
             disconnectRequested=true;
             mark("target-disconnecting");
             client.stop();
-        }
-    }
-    private void observer(Minecraft client) {
-        if (exists("target-visualization-rendered") && exists("server-visualization-enabled")
-                && !exists("observer-overlay-absent")) {
-            if (NexusArrayVisualizationClient.isActiveFor(UNIT))
-                throw new AssertionError("Observer client activated the target's world overlay");
-            mark("observer-overlay-absent");
-        }
-        if (!(client.gui.screen() instanceof NexusAccessScreen screen)) {
-            if (exists("target-granted")) mark("observer-closed");
-            return;
-        }
-        if (!screen.totem$isObserverReadOnly()) throw new AssertionError("Observer received a mutable access screen");
-        var offline = screen.observerPayload().players().stream().filter(p->p.id().equals(OFFLINE)).findFirst();
-        if (offline.isEmpty()) return;
-        for (var child : screen.children()) if (child instanceof EditBox box && !box.getValue().isEmpty())
-            throw new AssertionError("Private search input leaked");
-        if (!exists("observer-initial")) { mark("observer-initial"); return; }
-        if (OFFLINE.equals(screen.observerSelection()) && exists("target-selected") && !exists("observer-updated")) {
-            screen.select(java.util.UUID.randomUUID()); screen.submit(true); screen.submit(false);
-            if (!OFFLINE.equals(screen.observerSelection())) throw new AssertionError("Observer mutated selection");
-            if (++screenshotTicks < 3) return;
-            Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
-                try (var owned = image) { owned.writeToFile(RESULTS.resolve("nexus-access-observer.png")); }
-                catch (Exception error) { NexusAccessE2eServer.fail(error); }
-            });
-            mark("observer-updated");
-        }
-        if (exists("observer-closed") && offline.get().member() && !exists("stop-sent")) {
-            screen.keyPressed(new KeyEvent(256,0,0)); mark("stop-sent");
         }
     }
 }

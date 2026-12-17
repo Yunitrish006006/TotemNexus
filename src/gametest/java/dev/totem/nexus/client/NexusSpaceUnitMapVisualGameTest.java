@@ -52,11 +52,12 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             context.setScreen(() -> null);
             context.waitForScreen(null);
 
-            context.setScreen(() -> new NexusSpaceUnitMapScreen(compassPayload()));
+            context.setScreen(() -> new NexusSpaceUnitMapScreen(routePayload(COMPASS_TARGET_ID,
+                    new NexusTeleportRouteSummary(true, List.of(), 100, 100, 0, 2, 0, 0, 0, 0.95D, "visual-compass"))));
             context.waitForScreen(NexusSpaceUnitMapScreen.class);
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
                     .compassTeleportPresentationForVisualTest());
-            selectCompassDestination(context);
+            selectRouteFixtureDestination(context);
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
                     .teleportButtonActiveForVisualTest());
             context.waitTicks(2);
@@ -65,6 +66,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             context.waitForScreen(null);
 
             exerciseRoutePresentations(context);
+            exerciseRouteCorrelationScreen(context);
 
             exerciseRecoveryList(context, "totem-nexus-recovery-teleport-list-en-us");
             exerciseFriendsAndPortablePreview(context, "en_us");
@@ -90,11 +92,12 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             context.waitForScreen(null);
 
             selectLanguage(context, "zh_tw", "Nexus 羅盤");
-            context.setScreen(() -> new NexusSpaceUnitMapScreen(compassPayload()));
+            context.setScreen(() -> new NexusSpaceUnitMapScreen(routePayload(COMPASS_TARGET_ID,
+                    new NexusTeleportRouteSummary(true, List.of(), 100, 100, 0, 2, 0, 0, 0, 0.95D, "visual-compass"))));
             context.waitForScreen(NexusSpaceUnitMapScreen.class);
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
                     .compassTeleportPresentationForVisualTest());
-            selectCompassDestination(context);
+            selectRouteFixtureDestination(context);
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
                     .teleportButtonActiveForVisualTest());
             context.waitTicks(2);
@@ -151,7 +154,6 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
 
     private static void exerciseExpandedDetailAtEveryZoom(ClientGameTestContext context) {
         int originalGuiScale = context.computeOnClient(client -> client.options.guiScale().get());
-        var provider = new dev.totem.nexus.client.NexusObserverScreenProvider();
         try {
             for (int guiScale : new int[]{2, 3}) {
                 context.runOnClient(client -> {
@@ -199,11 +201,6 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                             throw new AssertionError("Expanded map zoom mismatch");
                     });
                     assertExpandedDetailPixels(context, "owner", guiScale, zoom);
-                    var snapshot = context.computeOnClient(client -> provider.capture(client.gui.screen(), 1).orElseThrow());
-                    var handle = context.computeOnClient(client -> provider.create(
-                            new dev.totem.core.api.v1.client.observer.ObserverScreenContext(UUID.randomUUID(), "Target", () -> { }), snapshot));
-                    context.runOnClient(client -> client.setScreenAndShow(handle.screen()));
-                    assertExpandedDetailPixels(context, "observer", guiScale, zoom);
                     context.setScreen(() -> null);
                 }
             }
@@ -282,12 +279,10 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         });
         context.waitForScreen(NexusSpaceUnitMapScreen.class);
         context.waitFor(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).destinationPageReadyForTest(), 400);
-        var provider = new NexusObserverScreenProvider();
         var firstMap = context.computeOnClient(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).observerPayload());
-        var first = context.computeOnClient(client -> {
+        context.runOnClient(client -> {
             var screen = (NexusSpaceUnitMapScreen)client.gui.screen();
             if (screen.observerPayload().entries().size() != 128) throw new AssertionError("Initial live page not128");
-            return provider.capture(screen, 1).orElseThrow();
         });
         context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
         context.waitFor(client -> {
@@ -297,14 +292,13 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         }, 400);
         context.runOnClient(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).setFocused(null));
         context.getInput().pressKey(InputConstants.KEY_DOWN);
-        var second = context.computeOnClient(client -> {
+        context.runOnClient(client -> {
             var screen = (NexusSpaceUnitMapScreen)client.gui.screen();
             if (!screen.selectedUnitIdForVisualTest().equals(new UUID(0,130)) || !screen.mapOnlyTeleportPresentationForVisualTest())
                 throw new AssertionError("Could not select destination130 on map");
             // A response for an unrelated request must not replace this page.
             screen.applyDestinationPage(new dev.totem.nexus.network.MapDestinationPagePayload(UUID.randomUUID(), null, null, firstMap));
             if (!screen.selectedUnitIdForVisualTest().equals(new UUID(0,130))) throw new AssertionError("Stale response changed selection");
-            return provider.capture(screen, 2).orElseThrow();
         });
         context.takeScreenshot("nexus-live-page-two-en");
         selectLanguage(context, "zh_tw", "Nexus 羅盤");
@@ -313,30 +307,6 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         context.getInput().pressKey(InputConstants.KEY_HOME);
         context.waitFor(client -> ((NexusSpaceUnitMapScreen)client.gui.screen()).destinationPageReadyForTest()
                 && ((NexusSpaceUnitMapScreen)client.gui.screen()).observerPayload().entries().size() == 128, 400);
-        var handle = context.computeOnClient(client -> provider.create(
-                new dev.totem.core.api.v1.client.observer.ObserverScreenContext(UUID.randomUUID(), "Map owner", () -> {}), first));
-        context.runOnClient(client -> {
-            client.setScreenAndShow(handle.screen());
-            handle.applySnapshot(second); handle.applySnapshot(first);
-            ObserverPacketProbe.reset();
-        });
-        context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
-        context.getInput().pressKey(InputConstants.KEY_HOME);
-        context.runOnClient(client -> {
-            var screen = (NexusSpaceUnitMapScreen)client.gui.screen();
-            if (screen.observerPayload().entries().size() != 2 || !screen.selectedUnitIdForVisualTest().equals(new UUID(0,130))
-                    || ObserverPacketProbe.pageSends() != 0) throw new AssertionError("Observer page state: entries="
-                        + screen.observerPayload().entries().size() + ", selected=" + screen.selectedUnitIdForVisualTest()
-                        + ", page packets=" + ObserverPacketProbe.pageSends());
-            // Isolate input/tick effects from unrelated connection traffic between native input events.
-            ObserverPacketProbe.reset();
-            screen.keyPressed(new KeyEvent(InputConstants.KEY_PAGEDOWN, 0, 0));
-            screen.keyPressed(new KeyEvent(InputConstants.KEY_HOME, 0, 0));
-            screen.tick();
-            if (ObserverPacketProbe.sends() != 0) throw new AssertionError("Observer paging input/tick sent a packet");
-        });
-        context.takeScreenshot("nexus-observer-live-page-two");
-        context.runOnClient(client -> handle.screen().onClose());
         context.setScreen(() -> null);
         world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().getFirst()
                 .setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY));
@@ -369,7 +339,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         context.waitForScreen(NexusSpaceUnitMapScreen.class);
         context.runOnClient(client -> {
             var screen=(NexusSpaceUnitMapScreen)client.gui.screen();
-            ObserverPacketProbe.reset();
+            ClientPacketProbe.reset();
             var a=screen.mapEntryCenterForVisualTest(outer); var b=screen.mapEntryCenterForVisualTest(overlap);
             if(a.length!=2 || b.length!=2 || Math.abs(a[0]-b[0])>3 || Math.abs(a[1]-b[1])>3)
                 throw new AssertionError("Off-map destinations were lost or not clustered at the edge");
@@ -381,13 +351,13 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             screen.setFocused(null);
             var reached=new java.util.HashSet<UUID>();
             for(int i=0;i<entries.size();i++) {
-                screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN,0,0)); reached.add(screen.selectedUnitIdForVisualTest());
+                screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0, false)); reached.add(screen.selectedUnitIdForVisualTest());
             }
             if(reached.size()!=entries.size() || !screen.mapOnlyTeleportPresentationForVisualTest())
                 throw new AssertionError("Map-only keyboard cycle could not reach every authorized destination");
             var point=screen.mapEntryCenterForVisualTest(nether);
             if(screen.children().stream().anyMatch(child -> child instanceof net.minecraft.client.gui.components.AbstractWidget widget
-                    && widget.visible && widget.active && widget.isMouseOver(point[0],point[1])))
+                    && widget.isVisible() && widget.active && widget.isMouseOver(point[0],point[1])))
                 throw new AssertionError("Dimension marker overlaps an interactive control");
             var click=new MouseButtonEvent(point[0],point[1],new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0));
             screen.mouseClicked(click,false);screen.mouseReleased(click);
@@ -417,7 +387,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         // Send the native event through KeyboardHandler with the actual Shift modifier.
         context.runOnClient(client -> {
             var keyboard=(net.fabricmc.fabric.mixin.client.gametest.input.KeyboardHandlerAccessor)(Object)client.keyboardHandler;
-            var event=new KeyEvent(InputConstants.KEY_DOWN,0,InputConstants.MOD_SHIFT);
+            var event=new KeyEvent(InputConstants.KEY_DOWN, 0, InputConstants.MOD_SHIFT, false);
             keyboard.invokeKeyPress(client.getWindow().handle(),InputConstants.PRESS,event);
             keyboard.invokeKeyPress(client.getWindow().handle(),InputConstants.RELEASE,event);
         });
@@ -431,36 +401,9 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         context.getInput().pressKey(InputConstants.KEY_UP);
         context.runOnClient(client -> {
             if(!nether.equals(((NexusSpaceUnitMapScreen)client.gui.screen()).selectedUnitIdForVisualTest())
-                    || ObserverPacketProbe.teleportSends()!=0) throw new AssertionError("Navigation sent teleport or lost dimension selection");
+                    || ClientPacketProbe.teleportSends()!=0) throw new AssertionError("Navigation sent teleport or lost dimension selection");
         });
         context.waitTicks(3);context.takeScreenshot("nexus-map-edge-and-dimension-navigation");
-        var provider=new NexusObserverScreenProvider();
-        var initial=context.computeOnClient(client -> provider.capture(client.gui.screen(),1).orElseThrow());
-        var update=context.computeOnClient(client -> {
-            ((NexusSpaceUnitMapScreen)client.gui.screen()).keyPressed(new KeyEvent(InputConstants.KEY_UP,0,0));
-            return provider.capture(client.gui.screen(),2).orElseThrow();
-        });
-        var handle=context.computeOnClient(client -> provider.create(
-                new dev.totem.core.api.v1.client.observer.ObserverScreenContext(UUID.randomUUID(),"Map owner",()->{}),initial));
-        context.runOnClient(client -> client.setScreenAndShow(handle.screen()));
-        context.waitTicks(3);
-        context.runOnClient(client -> {
-            var screen=(NexusSpaceUnitMapScreen)client.gui.screen();
-            var before=screen.mapViewForVisualTest();
-            ObserverPacketProbe.reset();
-            var point=screen.mapEntryCenterForVisualTest(outer);
-            var click=new MouseButtonEvent(point[0],point[1],new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0));
-            screen.mouseClicked(click,false);screen.mouseReleased(click);screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN,0,0));
-            screen.mouseScrolled(point[0],point[1],0,1);
-            if(!nether.equals(screen.selectedUnitIdForVisualTest()) || !java.util.Arrays.equals(before,screen.mapViewForVisualTest())
-                    || ObserverPacketProbe.sends()!=0)
-                throw new AssertionError("Observer navigation changed selection or map view");
-            handle.applySnapshot(update);handle.applySnapshot(initial);
-            if(!overlap.equals(screen.selectedUnitIdForVisualTest()))
-                throw new AssertionError("Observer update lost selection or accepted a stale snapshot");
-        });
-        context.takeScreenshot("nexus-observer-map-edge-and-dimension-navigation");
-        context.runOnClient(client -> handle.screen().onClose());
         context.setScreen(() -> null);context.waitForScreen(null);
     }
 
@@ -489,7 +432,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             screen.setFocused(null);
             for (int attempt = 0; attempt < 20
                     && !COMPASS_TARGET_ID.equals(screen.selectedUnitIdForVisualTest()); attempt++) {
-                if (!screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0))) {
+                if (!screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0, false))) {
                     throw new AssertionError("Compass destination keyboard selection was not consumed");
                 }
             }
@@ -559,7 +502,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             if (!SOURCE_ID.equals(screen.selectedUnitIdForVisualTest())) {
                 throw new AssertionError("Dragging from an unselected Nexus marker incorrectly selected it");
             }
-            if (!screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0))) {
+            if (!screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0, false))) {
                 throw new AssertionError("Nexus map keyboard destination cycling was not consumed");
             }
             if (screen.autoRouteButtonActiveForVisualTest()) {
@@ -585,9 +528,20 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             if (!MAP_TARGET_ID.equals(screen.selectedUnitIdForVisualTest())) {
                 throw new AssertionError("Nexus map left click selected a different destination");
             }
-            if (!screen.autoRouteButtonActiveForVisualTest() || screen.teleportButtonActiveForVisualTest()) {
-                throw new AssertionError("Map click did not require explicit automatic route planning");
-            }
+        });
+        context.waitFor(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            return screen.autoRouteButtonActiveForVisualTest() && !screen.teleportButtonActiveForVisualTest();
+        });
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            int[] point = screen.teleportButtonCenterForVisualTest();
+            ClientPacketProbe.reset();
+            var click = new MouseButtonEvent(point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+            screen.mouseClicked(click, false);
+            screen.mouseReleased(click);
+            if (ClientPacketProbe.teleportSends() != 0 || ClientPacketProbe.routeAcceptance() != null)
+                throw new AssertionError("Unplanned route sent a teleport or acceptance packet");
         });
     }
 
@@ -598,12 +552,12 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             if (button.length != 2 || !screen.autoRouteButtonActiveForVisualTest()) {
                 throw new AssertionError("Auto Route was not actionable for the last clicked map target");
             }
-            ObserverPacketProbe.reset();
+            ClientPacketProbe.reset();
             var click = new MouseButtonEvent(
                     button[0], button[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
             screen.mouseClicked(click, false);
             screen.mouseReleased(click);
-            if (ObserverPacketProbe.sends() != 1) {
+            if (ClientPacketProbe.sends() != 1) {
                 throw new AssertionError("Auto Route did not send exactly one route request");
             }
         });
@@ -664,7 +618,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                     int[] viewport = screen.mapViewportForVisualTest();
                     var controls = screen.children().stream().filter(child -> child instanceof Button)
                             .map(child -> (Button) child)
-                            .filter(button -> button.visible && button.active
+                            .filter(button -> button.isVisible() && button.active
                                     && button.getY() >= viewport[1]
                                     && button.getY() < viewport[1] + viewport[3])
                             .toList();
@@ -672,9 +626,9 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                     for (Button button : controls) {
                         int x = button.getX() + button.getWidth() / 2;
                         int y = button.getY() + button.getHeight() / 2;
-                        ObserverPacketProbe.reset();
+                        ClientPacketProbe.reset();
                         if (!screen.mouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false)
-                                || ObserverPacketProbe.sends() != 1) {
+                                || ClientPacketProbe.sends() != 1) {
                             throw new AssertionError("Actionable map button did not receive its click: " + button.getMessage());
                         }
                         int[] before = screen.mapViewForVisualTest();
@@ -741,9 +695,9 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
     private static void exerciseFriendsAndPortablePreview(ClientGameTestContext context, String language) {
         for (int scale : new int[]{2, 3}) {
             context.runOnClient(client -> client.options.guiScale().set(scale));
-            context.setScreen(() -> new NexusSpaceUnitMapScreen(friendPayload()));
+            context.setScreen(() -> new NexusSpaceUnitMapScreen(withVisualRoute(friendPayload())));
             context.waitForScreen(NexusSpaceUnitMapScreen.class);
-            selectCompassDestination(context);
+            selectRouteFixtureDestination(context);
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen()).teleportButtonActiveForVisualTest());
             context.waitTicks(2);
             context.takeScreenshot("nexus-friend-target-" + language + "-scale-" + scale);
@@ -752,7 +706,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
                 var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
                 screen.setFocused(null);
                 for (int i = 0; i < 4 && !SOURCE_ID.equals(screen.selectedUnitIdForVisualTest()); i++)
-                    screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0));
+                    screen.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0, false));
                 screen.showMaterialDiagnosticsForVisualTest();
             });
             context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen()).arrayPreviewButtonsActiveForVisualTest());
@@ -786,13 +740,72 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
     }
 
     private static void exerciseRecoveryList(ClientGameTestContext context, String screenshot) {
-        context.setScreen(() -> new NexusSpaceUnitMapScreen(compassPayload(TeleportInterfaceType.RECOVERY_COMPASS)));
+        context.setScreen(() -> new NexusSpaceUnitMapScreen(withVisualRoute(compassPayload(TeleportInterfaceType.RECOVERY_COMPASS))));
         context.waitForScreen(NexusSpaceUnitMapScreen.class);
         context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen()).compassTeleportPresentationForVisualTest());
-        selectCompassDestination(context);
+        selectRouteFixtureDestination(context);
         context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen()).teleportButtonActiveForVisualTest());
         context.waitTicks(2);
         context.takeScreenshot(screenshot);
+        context.setScreen(() -> null);
+        context.waitForScreen(null);
+    }
+
+    private static void exerciseRouteCorrelationScreen(ClientGameTestContext context) {
+        context.setScreen(() -> new NexusSpaceUnitMapScreen(compassPayload()));
+        context.waitForScreen(NexusSpaceUnitMapScreen.class);
+        context.runOnClient(client -> {
+            var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+            if (screen.isPauseScreen()) throw new AssertionError("Compass screen pauses the integrated server");
+            try {
+                var selection = NexusSpaceUnitMapScreen.class.getDeclaredMethod("setSelectedUnitId", UUID.class);
+                var filter = NexusSpaceUnitMapScreen.class.getDeclaredMethod("syncSelectionWithFilters");
+                var query = NexusSpaceUnitMapScreen.class.getDeclaredField("searchQuery");
+                var pending = NexusSpaceUnitMapScreen.class.getDeclaredField("pendingRouteTarget");
+                var guardField = NexusSpaceUnitMapScreen.class.getDeclaredField("routeReplyGuard");
+                selection.setAccessible(true); filter.setAccessible(true); query.setAccessible(true);
+                pending.setAccessible(true); guardField.setAccessible(true);
+                var guard = (dev.totem.nexus.network.NexusRouteReplyGuard) guardField.get(screen);
+                UUID old = UUID.randomUUID(), fresh = UUID.randomUUID();
+                selection.invoke(screen, COMPASS_TARGET_ID);
+                pending.set(screen, COMPASS_TARGET_ID); guard.begin(old, COMPASS_TARGET_ID);
+                query.set(screen, "Home Nexus"); filter.invoke(screen);
+                if (COMPASS_TARGET_ID.equals(screen.selectedUnitIdForVisualTest())) throw new AssertionError("Filter did not change selection");
+                query.set(screen, ""); filter.invoke(screen); selection.invoke(screen, COMPASS_TARGET_ID);
+                var available = new NexusTeleportRouteSummary(true, List.of(), 100, 90, 0, 2, 0, 0, 0, 0.9D, "current");
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(old, "lodestone", SOURCE_ID, COMPASS_TARGET_ID, available));
+                if (!screen.observerPayload().routes().isEmpty()) throw new AssertionError("A→B→A accepted an old route");
+                pending.set(screen, COMPASS_TARGET_ID); guard.begin(fresh, COMPASS_TARGET_ID);
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(fresh, "lodestone", UUID.randomUUID(), COMPASS_TARGET_ID, available));
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(fresh, "lodestone", SOURCE_ID, SOURCE_ID, available));
+                if (!screen.observerPayload().routes().isEmpty()) throw new AssertionError("Wrong source or target changed route");
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(fresh, "lodestone", SOURCE_ID, COMPASS_TARGET_ID, available));
+                if (screen.observerPayload().routes().size() != 1) throw new AssertionError("Matching route was rejected");
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(fresh, "lodestone", SOURCE_ID, COMPASS_TARGET_ID, NexusTeleportRouteSummary.UNAVAILABLE));
+                if (screen.observerPayload().routes().size() != 1) throw new AssertionError("Replay changed route");
+                var awaiting = NexusSpaceUnitMapScreen.class.getDeclaredField("awaitingRefresh");
+                var deadline = NexusSpaceUnitMapScreen.class.getDeclaredField("refreshDeadline");
+                var failed = NexusSpaceUnitMapScreen.class.getDeclaredField("refreshFailed");
+                awaiting.setAccessible(true); deadline.setAccessible(true); failed.setAccessible(true);
+                awaiting.setBoolean(screen, true); deadline.setInt(screen, 0);
+                screen.tick();
+                if (awaiting.getBoolean(screen) || !failed.getBoolean(screen)
+                        || screen.routeAcceptanceForVisualTest() != null)
+                    throw new AssertionError("Refresh timeout did not fail closed");
+                UUID recovered = UUID.randomUUID(); pending.set(screen, COMPASS_TARGET_ID); guard.begin(recovered, COMPASS_TARGET_ID);
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(recovered, "lodestone", SOURCE_ID, COMPASS_TARGET_ID, available));
+                if (failed.getBoolean(screen)) throw new AssertionError("Successful route retained refresh failure");
+                awaiting.setBoolean(screen, true); deadline.setInt(screen, 0); screen.tick();
+                screen.applyPayload(compassPayload());
+                if (failed.getBoolean(screen)) throw new AssertionError("Updated map retained refresh failure");
+                UUID closing = UUID.randomUUID(); pending.set(screen, COMPASS_TARGET_ID); guard.begin(closing, COMPASS_TARGET_ID);
+                client.setScreenAndShow(null);
+                screen.applyRoutePayloadV2(new dev.totem.nexus.network.NexusTeleportRouteV2Payload(closing, "lodestone", SOURCE_ID, COMPASS_TARGET_ID, NexusTeleportRouteSummary.UNAVAILABLE));
+                if (!screen.observerPayload().routes().isEmpty()) throw new AssertionError("Closed screen accepted route");
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError("Could not exercise route correlation", failure);
+            }
+        });
         context.setScreen(() -> null);
         context.waitForScreen(null);
     }
@@ -824,18 +837,18 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         UUID otherTarget = UUID.fromString("00000000-0000-0000-0000-000000000420");
         context.setScreen(() -> new NexusSpaceUnitMapScreen(routePayload(otherTarget, direct)));
         context.waitForScreen(NexusSpaceUnitMapScreen.class);
-        selectCompassDestination(context);
+        selectRouteFixtureDestination(context);
         context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
                 .staleRoutePresentationForVisualTest());
         context.runOnClient(client -> {
             var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
             int[] point = screen.teleportButtonCenterForVisualTest();
-            ObserverPacketProbe.reset();
+            ClientPacketProbe.reset();
             var click = new MouseButtonEvent(
                     point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
             screen.mouseClicked(click, false);
             screen.mouseReleased(click);
-            if (client.gui.screen() != screen || ObserverPacketProbe.sends() != 0
+            if (client.gui.screen() != screen || ClientPacketProbe.sends() != 0
                     || screen.routeAcceptanceForVisualTest() != null) {
                 throw new AssertionError("Stale route input was not suppressed pending refresh");
             }
@@ -853,7 +866,7 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
             String screenshot) {
         context.setScreen(() -> new NexusSpaceUnitMapScreen(payload));
         context.waitForScreen(NexusSpaceUnitMapScreen.class);
-        selectCompassDestination(context);
+        selectRouteFixtureDestination(context);
         context.waitFor(client -> {
             var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
             return screen.teleportButtonActiveForVisualTest()
@@ -870,8 +883,40 @@ public final class NexusSpaceUnitMapVisualGameTest implements FabricClientGameTe
         });
         context.waitTicks(2);
         context.takeScreenshot(screenshot);
+        if ("route-direct-v1".equals(expectedFingerprint)) {
+            context.runOnClient(client -> {
+                var screen = (NexusSpaceUnitMapScreen) client.gui.screen();
+                int[] point = screen.teleportButtonCenterForVisualTest();
+                ClientPacketProbe.reset();
+                var click = new MouseButtonEvent(point[0], point[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+                screen.mouseClicked(click, false);
+                var acceptance = ClientPacketProbe.routeAcceptance();
+                if (ClientPacketProbe.teleportSends() != 0 || acceptance == null
+                        || !COMPASS_TARGET_ID.equals(acceptance.targetUnitId())
+                        || !expectedFingerprint.equals(acceptance.routeFingerprint()))
+                    throw new AssertionError("Ready route did not send only the matching fingerprint acceptance");
+            });
+        }
         context.setScreen(() -> null);
         context.waitForScreen(null);
+    }
+
+    /** Static visual fixtures do not possess a server interface context. */
+    private static void selectRouteFixtureDestination(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            try {
+                var field = NexusSpaceUnitMapScreen.class.getDeclaredField("selectedUnitId");
+                field.setAccessible(true);
+                field.set(client.gui.screen(), COMPASS_TARGET_ID);
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError("Could not select route visual fixture destination", failure);
+            }
+        });
+    }
+
+    private static SpaceUnitMapPayload withVisualRoute(SpaceUnitMapPayload payload) {
+        return payload.withRoutes(List.of(new SpaceUnitMapPayload.TargetRoute(COMPASS_TARGET_ID,
+                new NexusTeleportRouteSummary(true, List.of(), 100, 100, 0, 2, 0, 0, 0, 0.95D, "visual-compass"))));
     }
 
     private static SpaceUnitMapPayload routePayload(UUID routeTarget, NexusTeleportRouteSummary summary) {

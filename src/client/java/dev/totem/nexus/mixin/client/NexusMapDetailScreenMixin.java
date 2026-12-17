@@ -9,7 +9,7 @@ import dev.totem.nexus.network.SpaceUnitMapPayload;
 import dev.totem.nexus.map.MapDetailTransform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.state.MapRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.saveddata.maps.MapId;
@@ -212,7 +212,7 @@ public abstract class NexusMapDetailScreenMixin implements NexusMapDetailVisualT
         extractor.pose().translate(screenX, screenY);
         extractor.pose().rotate((decoration.rot & 15) * ((float) Math.PI * 2.0F / 16.0F));
         extractor.pose().scale(iconScale, iconScale);
-        extractor.blitSprite(RenderPipelines.GUI_TEXTURED, decoration.atlasSprite, -2, -2, 4, 4);
+        extractor.blitSprite(GuiPipeline.TEXTURED, decoration.atlasSprite, -2, -2, 4, 4);
         extractor.pose().popMatrix();
     }
     @Unique private void totem$drawLocalPlayer(GuiGraphicsExtractor extractor, MapItemSavedData current,
@@ -236,7 +236,7 @@ public abstract class NexusMapDetailScreenMixin implements NexusMapDetailVisualT
         extractor.pose().translate(left+(64.0F+marker.x()/2.0F)*pixelScale,top+(64.0F+marker.y()/2.0F)*pixelScale);
         extractor.pose().rotate((marker.rotation()&15)*((float)Math.PI*2/16));
         extractor.pose().scale(iconScale,iconScale);
-        extractor.blitSprite(RenderPipelines.GUI_TEXTURED,state.atlasSprite,-2,-2,4,4);
+        extractor.blitSprite(GuiPipeline.TEXTURED,state.atlasSprite,-2,-2,4,4);
         extractor.pose().popMatrix();return true;
     }
 

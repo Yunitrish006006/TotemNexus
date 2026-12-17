@@ -1,6 +1,6 @@
 package dev.totem.nexus.space;
 
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.world.level.saveddata.maps.MapId;
 
 import java.io.IOException;
@@ -27,13 +27,13 @@ final class NexusMapNativeBatchStaging {
     }
     private NexusMapNativeBatchStaging() { }
     static Result stage(Path directory, NexusMapMigrationInventory.Snapshot inventory,
-                        Map<Integer, NexusMapDiskSourceVerifier.Source> descriptors, HolderLookup.Provider registries,
+                        Map<Integer, NexusMapDiskSourceVerifier.Source> descriptors, HolderGetter.Provider registries,
                         NexusMapSourceStaging.Limits limits, BooleanSupplier alive) throws IOException {
         return stage(directory, inventory, descriptors, registries, limits, alive, (id, phase) -> { });
     }
     /** Caller retains metadata ownership, stable descriptors, durable directory and writer exclusion. */
     static Result stage(Path directory, NexusMapMigrationInventory.Snapshot inventory,
-                        Map<Integer, NexusMapDiskSourceVerifier.Source> descriptors, HolderLookup.Provider registries,
+                        Map<Integer, NexusMapDiskSourceVerifier.Source> descriptors, HolderGetter.Provider registries,
                         NexusMapSourceStaging.Limits limits, BooleanSupplier alive, Probe probe) throws IOException {
         check(alive);
         if (descriptors.size() > NexusMapMigrationInventory.MAX_NATIVE_SOURCES

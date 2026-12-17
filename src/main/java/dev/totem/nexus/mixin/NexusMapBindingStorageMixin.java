@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.totem.nexus.space.NexusMapBindingStorage;
 import dev.totem.nexus.space.NexusMapBindingSavedData;
 import dev.totem.nexus.space.NexusMapMigrationOwner;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.RegistryOps;
@@ -24,7 +24,7 @@ import java.nio.file.Path;
 /** Leave Mojang's cache intact; strictly load Nexus bindings and legacy terrain on misses. */
 @Mixin(SavedDataStorage.class)
 public abstract class NexusMapBindingStorageMixin implements NexusMapMigrationOwner.StorageAccess, NexusMapBindingStorage.TerrainFailureAccess {
-    @Shadow @Final private HolderLookup.Provider registries;
+    @Shadow @Final private HolderGetter.Provider registries;
     @Shadow @Final private com.mojang.datafixers.DataFixer fixerUpper;
     @Shadow @Final private java.util.Map<SavedDataType<?>, java.util.Optional<SavedData>> cache;
     @Shadow private Path getDataFile(Identifier id) { throw new AssertionError(); }

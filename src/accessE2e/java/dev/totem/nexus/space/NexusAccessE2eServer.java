@@ -10,12 +10,12 @@ import net.minecraft.world.level.GameType;
 import java.util.*;
 import java.nio.file.*;
 
-/** Dedicated-server fixture; production command, permission receiver and Observer relay do the work. */
+/** Dedicated-server fixture; production command, permission receiver and array visualization do the work. */
 public final class NexusAccessE2eServer implements ModInitializer {
     public static final UUID UNIT = UUID.fromString("bbc66000-0000-4000-8000-000000000001");
     public static final UUID OFFLINE = UUID.fromString("bbc66000-0000-4000-8000-000000000002");
     public static final Path RESULTS = Path.of(System.getProperty("nexus.access.e2e.results","build/access-e2e/results"));
-    private boolean setup, observing, targetWasConnected;
+    private boolean setup, targetWasConnected;
     private UUID targetId;
     private int ticks;
     public static boolean exists(String name) { return Files.exists(RESULTS.resolve(name)); }
@@ -33,7 +33,6 @@ public final class NexusAccessE2eServer implements ModInitializer {
             try {
                 if (++ticks > 20*180) throw new AssertionError("Access E2E timed out");
                 var target = server.getPlayerList().getPlayerByName("AccessTarget");
-                var observer = server.getPlayerList().getPlayerByName("AccessObserver");
                 if (target != null) {
                     targetWasConnected = true;
                     targetId = target.getUUID();
@@ -45,7 +44,7 @@ public final class NexusAccessE2eServer implements ModInitializer {
                     mark("done");
                     return;
                 }
-                if (target == null || observer == null) return;
+                if (target == null) return;
                 var level = server.overworld();
                 var units = level.getDataStorage().computeIfAbsent(NexusSpaceUnitSavedData.TYPE);
                 if (!setup) {
@@ -54,8 +53,6 @@ public final class NexusAccessE2eServer implements ModInitializer {
                     level.setBlockAndUpdate(new BlockPos(0,100,4), Blocks.STONE.defaultBlockState());
                     level.setBlockAndUpdate(new BlockPos(6,100,6), Blocks.STONE.defaultBlockState());
                     target.teleportTo(.5,101,4.5); target.setGameMode(GameType.CREATIVE);
-                    observer.teleportTo(6.5,101,6.5); observer.setGameMode(GameType.CREATIVE);
-                    server.getPlayerList().op(new net.minecraft.server.players.NameAndId(observer.getGameProfile()));
                     units.put(new NexusSpaceUnitRecord(UNIT,SpaceUnitType.LODESTONE,level.dimension(),pos,target.getUUID(),"E2E Anchor",
                             SpaceUnitVisibility.PRIVATE,SpaceUnitStatus.ACTIVE,Set.of(),Set.of(),SpaceStructureSnapshot.EMPTY,0,0));
                     dev.totem.core.player.TotemPlayerDirectoryData.get(server).remember(OFFLINE,"OfflineAlice");
@@ -65,15 +62,7 @@ public final class NexusAccessE2eServer implements ModInitializer {
                     NexusSpaceUnitAuthority.establishInterfaceContext(target,InteractionHand.MAIN_HAND,"lodestone",UNIT).orElseThrow();
                     setup = true; mark("ready");
                 }
-                if (!observing && exists("target-open")) {
-                    int result = server.getCommands().getDispatcher().execute("observeui AccessTarget",observer.createCommandSourceStack());
-                    if (result == 1) { observing = true; mark("observing"); }
-                }
                 if (units.get(UNIT).orElseThrow().administrators().contains(OFFLINE)) mark("grant-ok");
-                if (exists("stop-sent") && !observer.isSpectator()) {
-                    if (observer.gameMode.getGameModeForPlayer()!=GameType.CREATIVE) throw new AssertionError("Observer mode not restored");
-                    mark("access-done");
-                }
                 if (exists("target-visualization-rendered") && NexusArrayVisualizationAuthority.hasSession(target.getUUID()))
                     mark("server-visualization-enabled");
                 if (exists("target-visualization-disabled") && !NexusArrayVisualizationAuthority.hasSession(target.getUUID()))

@@ -1,0 +1,18 @@
+allprojects {
+    afterEvaluate {
+        def requested = System.getenv('TOTEM_PROD_CLIENT_DIR')
+        if (requested == null || requested.isBlank()) throw new GradleException('TOTEM_PROD_CLIENT_DIR is required')
+        def testDir = new File(requested)
+        tasks.named('runProductionClientGameTest') {
+            runDir.set(testDir)
+            programArgs.addAll(['--graphicsBackend', 'VULKAN'])
+            doFirst {
+                if (testDir.exists() && (!testDir.isDirectory() || testDir.list().length != 0)) {
+                    throw new GradleException("Production client test directory must be empty: ${testDir}")
+                }
+                if (!testDir.exists() && !testDir.mkdirs()) throw new GradleException("Cannot create ${testDir}")
+                new File(testDir, 'eula.txt').text = 'eula=true\n'
+            }
+        }
+    }
+}

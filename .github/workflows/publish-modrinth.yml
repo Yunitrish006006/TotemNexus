@@ -19,8 +19,8 @@ concurrency:
 
 env:
   MODULE_ID: totem-nexus
-  # Reviewed Core 0.7.23 player-directory API.
-  CORE_REF: 424b90dc3929caa8c1afcfca7e63c50a64bde669
+  # Reviewed Core 0.7.25 player-directory API.
+  CORE_REF: b752da8effa78be92c6ce1d1cefef0931ad3f4d3
 
 jobs:
   publish:
@@ -37,26 +37,15 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
           REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           current="$(sed -n 's/^mod_version=//p' gradle.properties)"
           test -n "$current"
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            echo 'should_publish=true' >> "$GITHUB_OUTPUT"
-            echo "dry_run=${REQUESTED_DRY_RUN}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed="$(git diff --name-only "${BEFORE_SHA}" "${GITHUB_SHA}" 2>/dev/null || true)"
-          previous="$(git show "${BEFORE_SHA}:gradle.properties" 2>/dev/null | sed -n 's/^mod_version=//p' || true)"
-          if grep -Fxq '.github/workflows/publish-modrinth.yml' <<<"$changed" || [[ -z "$previous" || "$previous" != "$current" ]]; then
-            echo 'should_publish=true' >> "$GITHUB_OUTPUT"
-            echo 'dry_run=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'should_publish=false' >> "$GITHUB_OUTPUT"
-            echo 'dry_run=false' >> "$GITHUB_OUTPUT"
-          fi
+          test "$EVENT_NAME" = workflow_dispatch
+          [[ "$REQUESTED_DRY_RUN" == true || "$REQUESTED_DRY_RUN" == false ]]
+          echo 'should_publish=true' >> "$GITHUB_OUTPUT"
+          echo "dry_run=${REQUESTED_DRY_RUN}" >> "$GITHUB_OUTPUT"
 
       - name: Require exact-source release gates
         id: gates
@@ -68,7 +57,7 @@ jobs:
           set -euo pipefail
           release_sha="$(git rev-parse HEAD)"
           echo "source=$release_sha" >> "$GITHUB_OUTPUT"
-          for workflow in build.yml; do
+          for workflow in build.yml production-runtime.yml; do
             passed=false
             for attempt in {1..120}; do
               runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?head_sha=${release_sha}&event=push&per_page=10")"
@@ -129,7 +118,7 @@ jobs:
           expected_sha="$(jq -er .sha512 ".github/staging/release-validation-${version}.json")"
           core_sha="$(jq -er .core_artifact_sha512 ".github/staging/release-validation-${version}.json")"
           test "$sha" = "$expected_sha"
-          jq -e --arg repo "$GITHUB_REPOSITORY" --arg source "$RELEASE_SHA" --arg run "$BUILD_RUN_ID" --arg attempt "$BUILD_RUN_ATTEMPT" --arg version "$version" --arg artifact "$artifact" --arg sha "$sha" --arg core "$CORE_REF" --arg core_sha "$core_sha" '.repository==$repo and .source_commit==$source and .run_id==$run and .run_attempt==$attempt and .version==$version and .artifact==$artifact and .sha512==$sha and .core_version=="0.7.23" and .core_source_commit==$core and .core_artifact_sha512==$core_sha' build/libs/build-provenance.json >/dev/null
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg source "$RELEASE_SHA" --arg run "$BUILD_RUN_ID" --arg attempt "$BUILD_RUN_ATTEMPT" --arg version "$version" --arg artifact "$artifact" --arg sha "$sha" --arg core "$CORE_REF" --arg core_sha "$core_sha" '.repository==$repo and .source_commit==$source and .run_id==$run and .run_attempt==$attempt and .version==$version and .artifact==$artifact and .sha512==$sha and .core_version=="0.7.25" and .core_source_commit==$core and .core_artifact_sha512==$core_sha' build/libs/build-provenance.json >/dev/null
 
       - name: Validate or publish to Modrinth
         id: modrinth
@@ -149,7 +138,7 @@ jobs:
           test -n "$MODRINTH_PROJECT_ID"
           test -f "$artifact"
           unzip -p "$artifact" fabric.mod.json >/tmp/fabric.mod.json
-          jq -e --arg id "$MODULE_ID" --arg version "$version" --arg minecraft "~${minecraft}" --arg core '>=0.7.23 <0.8.0' '.id == $id and .version == $version and .depends.minecraft == $minecraft and .depends["totem-core"] == $core' /tmp/fabric.mod.json >/dev/null
+          jq -e --arg id "$MODULE_ID" --arg version "$version" --arg minecraft "~${minecraft}" --arg core '>=0.7.25 <0.8.0' '.id == $id and .version == $version and .depends.minecraft == $minecraft and .depends["totem-core"] == $core' /tmp/fabric.mod.json >/dev/null
 
           api='https://api.modrinth.com/v2'
           ua="Yunitrish006006/${MODULE_ID}-publisher/2.0"
@@ -187,7 +176,7 @@ jobs:
           test "$sha" = "$(jq -er .sha512 ".github/staging/release-validation-${version}.json")"
           if [[ "$DRY_RUN" == true ]]; then
             test "$count" = '0' || { echo "Version ${version} already exists; choose an unused release version." >&2; exit 1; }
-            echo "Validated unused version ${version}; dependencies: Fabric API and external totem-core-0.7.23.jar."
+            echo "Validated unused version ${version}; dependencies: Fabric API and external totem-core-0.7.25.jar."
             echo "version=$version" >> "$GITHUB_OUTPUT"
             echo "project_id=$project" >> "$GITHUB_OUTPUT"
             echo "sha512=$sha" >> "$GITHUB_OUTPUT"
@@ -205,14 +194,14 @@ jobs:
           else
             changelog_file=".github/staging/modrinth-changelog-${version}.md"
             if [[ -f "$changelog_file" ]]; then changelog="$(cat "$changelog_file")"; else changelog="$(git log -1 --format=%B)"; fi
-            data="$(jq -nc --arg name "${MODULE_ID} ${version}" --arg version "$version" --arg changelog "$changelog" --arg project "$project" --arg minecraft "$minecraft" '{name:$name,version_number:$version,changelog:$changelog,dependencies:[{project_id:"P7dR8mSH",dependency_type:"required"},{file_name:"totem-core-0.7.23.jar",dependency_type:"required"}],game_versions:[$minecraft],version_type:"release",loaders:["fabric"],featured:false,status:"listed",project_id:$project,file_parts:["primary"],primary_file:"primary",environment:"client_and_server"}')"
+            data="$(jq -nc --arg name "${MODULE_ID} ${version}" --arg version "$version" --arg changelog "$changelog" --arg project "$project" --arg minecraft "$minecraft" '{name:$name,version_number:$version,changelog:$changelog,dependencies:[{project_id:"P7dR8mSH",dependency_type:"required"},{file_name:"totem-core-0.7.25.jar",dependency_type:"required"}],game_versions:[$minecraft],version_type:"release",loaders:["fabric"],featured:false,status:"listed",project_id:$project,file_parts:["primary"],primary_file:"primary",environment:"client_and_server"}')"
             printf '%s\n' "$data" >/tmp/version-create.json
             curl --fail-with-body "${args[@]}" -X POST "$api/version" -F 'data=</tmp/version-create.json;type=application/json' -F "primary=@${artifact};filename=$(basename "$artifact");type=application/java-archive" >/tmp/version.json
             version_id="$(jq -er '.id' /tmp/version.json)"
           fi
           curl --fail-with-body "${args[@]}" "$api/version/${version_id}" >/tmp/remote.json
           jq -e --arg project "$project" --arg version "$version" --arg minecraft "$minecraft" --arg filename "$(basename "$artifact")" --arg sha "$sha" '.project_id == $project and .version_number == $version and .game_versions == [$minecraft] and .loaders == ["fabric"] and (([.files[] | select(.primary == true)][0] // .files[0]).filename == $filename) and (([.files[] | select(.primary == true)][0] // .files[0]).hashes.sha512 == $sha)' /tmp/remote.json >/dev/null
-          jq -e --arg fabric 'P7dR8mSH' --arg core_file 'totem-core-0.7.23.jar' -f .github/scripts/verify-modrinth-remote-dependencies.jq /tmp/remote.json >/dev/null
+          jq -e --arg fabric 'P7dR8mSH' --arg core_file 'totem-core-0.7.25.jar' -f .github/scripts/verify-modrinth-remote-dependencies.jq /tmp/remote.json >/dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "project_id=$project" >> "$GITHUB_OUTPUT"
           echo "version_id=$version_id" >> "$GITHUB_OUTPUT"

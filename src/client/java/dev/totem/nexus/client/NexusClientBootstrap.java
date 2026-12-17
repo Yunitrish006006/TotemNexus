@@ -35,11 +35,18 @@ public final class NexusClientBootstrap {
                         }
                     });
                 });
-        ClientPlayNetworking.registerGlobalReceiver(NexusTeleportRoutePayload.TYPE,
+        // Legacy responses cannot be correlated and must not mutate a v2 screen.
+        ClientPlayNetworking.registerGlobalReceiver(NexusTeleportRoutePayload.TYPE, (payload, context) -> {});
+        ClientPlayNetworking.registerGlobalReceiver(dev.totem.nexus.network.NexusTeleportRouteV2Payload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
                     if (context.client().gui.screen() instanceof NexusSpaceUnitMapScreen screen) {
-                        screen.applyRoutePayload(payload);
+                        screen.applyRoutePayloadV2(payload);
                     }
+                }));
+
+        ClientPlayNetworking.registerGlobalReceiver(dev.totem.nexus.network.NexusRefreshV2Payload.TYPE,
+                (payload, context) -> context.client().execute(() -> {
+                    if (context.client().gui.screen() instanceof NexusSpaceUnitMapScreen screen) screen.applyRefreshPayload(payload);
                 }));
 
         ClientPlayNetworking.registerGlobalReceiver(NexusMapDetailPayload.TYPE,

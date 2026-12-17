@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.17.12'
+    id 'fabric-loom' version '1.19.7'
     id 'maven-publish'
 }
 
@@ -9,7 +9,7 @@ group = project.maven_group
 base { archivesName = project.archives_base_name }
 
 def totemCoreJar = file(providers.gradleProperty('totemCoreJar')
-        .getOrElse('../TotemCore/build/libs/totem-core-0.7.23.jar'))
+        .getOrElse('../TotemCore/build/libs/totem-core-0.7.25.jar'))
 
 loom {
     splitEnvironmentSourceSets()
@@ -139,7 +139,15 @@ tasks.named('processGametestResources').configure {
                 it.endsWith('NexusMapRecordingGameTest') || it.endsWith('NexusMapOpenPreflightGameTest') || it.endsWith('NexusMapTeleportCommitGameTest') || it.endsWith('NexusMapExactCreationGameTest') || it.endsWith('NexusMapDerivationGameTest') || it.endsWith('NexusMapOriginIndependenceGameTest') || it.endsWith('NexusMapResolutionGameTest') || it.endsWith('NexusInterfaceLifecycleGameTest') || it.endsWith('NexusMapCraftingTransactionGameTest') || it.endsWith('NexusMapOverviewGameTest')
             }
             data.entrypoints['fabric-client-gametest'] = data.entrypoints['fabric-client-gametest'].findAll {
-                it.endsWith('NexusMapNetworkResolutionClientGameTest') || it.endsWith('NexusMapPlayerMarkerClientGameTest') || it.endsWith('NexusSpaceUnitMapVisualGameTest') || it.endsWith('NexusObserverProviderClientGameTest') || it.endsWith('NexusObserverMapDetailClientGameTest') || it.endsWith('NexusMapOverviewClientGameTest')
+                it.endsWith('NexusMapNetworkResolutionClientGameTest') || it.endsWith('NexusMapPlayerMarkerClientGameTest') || it.endsWith('NexusSpaceUnitMapVisualGameTest') || it.endsWith('NexusMapOverviewClientGameTest') || it.endsWith('NexusRouteNetworkClientGameTest')
+            }
+            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
+        } else if (nexusTestFocus.get() == 'route-network') {
+            def manifest = file("${destinationDir}/fabric.mod.json")
+            def data = new groovy.json.JsonSlurper().parse(manifest)
+            data.entrypoints['fabric-gametest'] = []
+            data.entrypoints['fabric-client-gametest'] = data.entrypoints['fabric-client-gametest'].findAll {
+                it.endsWith('NexusRouteNetworkClientGameTest')
             }
             manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
         } else if (nexusTestFocus.get() == 'map-interface') {
@@ -271,15 +279,6 @@ tasks.named('processGametestResources').configure {
                 it.endsWith('NexusMapOverviewClientGameTest')
             }
             manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
-        } else if (nexusTestFocus.get() == 'map-observer') {
-            def manifest = file("${destinationDir}/fabric.mod.json")
-            def data = new groovy.json.JsonSlurper().parse(manifest)
-            data.entrypoints['fabric-gametest'] = []
-            data.entrypoints['fabric-client-gametest'] = data.entrypoints['fabric-client-gametest'].findAll {
-                it.endsWith('NexusObserverProviderClientGameTest') ||
-                        it.endsWith('NexusObserverMapDetailClientGameTest')
-            }
-            manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
         } else if (nexusTestFocus.get() == 'map-runtime') {
             def manifest = file("${destinationDir}/fabric.mod.json")
             def data = new groovy.json.JsonSlurper().parse(manifest)
@@ -305,7 +304,7 @@ tasks.named('processGametestResources').configure {
             }
             manifest.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))
         } else if (nexusTestFocus.get() != 'all') {
-            throw new GradleException('nexusTestFocus must be all, map, map-interface, map-open-preflight, map-teleport-commit, map-exact-creation, map-derivation, map-origin-independence, map-activation-removal, map-cleansing-preview, cartography-native-regression, map-integrated-records, map-migration-freeze, map-crafting, map-storage, map-network, map-overview-client, map-observer, map-runtime, map-resolution or array-visualization')
+            throw new GradleException('nexusTestFocus must be all, map, route-network, map-interface, map-open-preflight, map-teleport-commit, map-exact-creation, map-derivation, map-origin-independence, map-activation-removal, map-cleansing-preview, cartography-native-regression, map-integrated-records, map-migration-freeze, map-crafting, map-storage, map-network, map-overview-client, map-runtime, map-resolution or array-visualization')
         }
     }
 }
@@ -354,8 +353,7 @@ tasks.named("runClientGameTest").configure {
                     "*_totem-nexus-complex-counted-array.png",
                     "*_totem-nexus-complex-build-sites.png",
                     "*_totem-nexus-space-unit-material-diagnostics.png",
-                    "*_totem-nexus-space-unit-material-overlays-narrow.png",
-                    "*_totem-nexus-space-unit-material-observer-overlays-disabled.png"
+                    "*_totem-nexus-space-unit-material-overlays-narrow.png"
             )
             rename { name -> name.replaceFirst(/^\d+_/, "") }
             into(file("test-artifacts/screenshots/teleport-array-visualization"))
@@ -465,16 +463,13 @@ tasks.named('jar', Jar) {
     }
 }
 
-// Dedicated server + two real clients for the access picker and generic Observer provider.
+// Dedicated server and client for the access picker and array visualization.
 sourceSets {
     accessE2e {
         compileClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.runtimeClasspath
     }
 }
-def accessObserverJar = file(providers.gradleProperty('accessObserverJar')
-        .getOrElse('../TotemObserver/build/libs/totem-observer-0.1.4.jar'))
-sourceSets.accessE2e.runtimeClasspath += files(accessObserverJar)
 loom {
     mods { 'totem-nexus-access-e2e' { sourceSet sourceSets.accessE2e } }
     runs {
@@ -491,7 +486,6 @@ loom {
 tasks.register('prepareAccessE2e') {
     dependsOn('accessE2eClasses', 'configureClientLaunch', 'configureLaunch', 'normalizeFabricApiTweakersForNamedDevRuntime')
     doLast {
-        if (!accessObserverJar.isFile()) throw new GradleException("Missing Observer jar: ${accessObserverJar}")
         def dir = file('build/access-e2e'); dir.mkdirs()
         def cp = tasks.named('runAccessE2eClient').get().classpath.asPath.replace('\\','\\\\').replace('"','\\"')
         new File(dir,'client.args').text = "-classpath\n\"${cp}\"\n"

@@ -2,7 +2,7 @@ package dev.totem.nexus.space;
 
 import com.mojang.datafixers.DataFixer;
 import net.minecraft.SharedConstants;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -36,11 +36,11 @@ public final class NexusMapDiskSourceVerifier {
     record NativeObservation(NexusMapSourceSnapshot.Base base, String fileHash, String terrainHash) { }
     private NexusMapDiskSourceVerifier() { }
 
-    static NativeObservation observeNative(Source source, MapId id, HolderLookup.Provider registries,
+    static NativeObservation observeNative(Source source, MapId id, HolderGetter.Provider registries,
                                            BooleanSupplier alive) throws IOException {
         return observeNative(source, id, registries, alive, () -> { }, () -> { });
     }
-    static NativeObservation observeNative(Source source, MapId id, HolderLookup.Provider registries,
+    static NativeObservation observeNative(Source source, MapId id, HolderGetter.Provider registries,
                                            BooleanSupplier alive, AfterDecode beforeRead, AfterDecode afterDecode) throws IOException {
         if (id == null || id.id() < 0) throw new IllegalArgumentException("Invalid inventory native MapId");
         check(alive); beforeRead.run();
@@ -59,7 +59,7 @@ public final class NexusMapDiskSourceVerifier {
         check(alive);
         return new NativeObservation(base, parsed.hash(), terrain);
     }
-    private static MapItemSavedData decodeNative(CompoundTag data, HolderLookup.Provider registries) throws IOException {
+    private static MapItemSavedData decodeNative(CompoundTag data, HolderGetter.Provider registries) throws IOException {
         byte[] colors = data.getByteArray("colors").orElseThrow(() -> new IOException("Missing native pixels"));
         if (colors.length != 16384) throw new IOException("Incomplete native pixel array");
         if (data.contains("scale") && data.getByte("scale").filter(v -> v >= 0 && v <= 4).isEmpty())
@@ -68,15 +68,15 @@ public final class NexusMapDiskSourceVerifier {
                 .result().orElseThrow(() -> new IOException("Incomplete native map decode"));
     }
 
-    static Observation verify(Source nativeFile, Source detailFile, HolderLookup.Provider registries,
+    static Observation verify(Source nativeFile, Source detailFile, HolderGetter.Provider registries,
                               NexusMapSourceSnapshot expected, BooleanSupplier alive) throws IOException {
         return verify(nativeFile, detailFile, registries, expected, alive, () -> { });
     }
-    static Observation verify(Source nativeFile, Source detailFile, HolderLookup.Provider registries,
+    static Observation verify(Source nativeFile, Source detailFile, HolderGetter.Provider registries,
                               NexusMapSourceSnapshot expected, BooleanSupplier alive, AfterDecode afterDecode) throws IOException {
         return verify(nativeFile, detailFile, registries, expected, alive, () -> { }, afterDecode);
     }
-    static Observation verify(Source nativeFile, Source detailFile, HolderLookup.Provider registries,
+    static Observation verify(Source nativeFile, Source detailFile, HolderGetter.Provider registries,
                               NexusMapSourceSnapshot expected, BooleanSupplier alive, AfterDecode beforeRead,
                               AfterDecode afterDecode) throws IOException {
         check(alive);

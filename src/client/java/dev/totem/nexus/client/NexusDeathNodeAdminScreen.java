@@ -172,12 +172,12 @@ public final class NexusDeathNodeAdminScreen extends NexusOwnedScreen {
     DeathNodeAdminPayload observerPayload() { return payload; }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         extractor.fill(0, 0, this.width, this.height, 0xA0000000);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         updateButtons();
         int x = panelX();
         int y = panelY();
@@ -199,7 +199,7 @@ public final class NexusDeathNodeAdminScreen extends NexusOwnedScreen {
                 extractor.text(this.font, moreResults, moreResultsX, footerY() + 5, 0xFFFFC857);
             }
         }
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        super.extractRenderState(extractor);
     }
 
     @Override
@@ -448,7 +448,7 @@ public final class NexusDeathNodeAdminScreen extends NexusOwnedScreen {
 
     private void updateButtons() {
         if (this.ownerQueryField != null) {
-            this.ownerQueryField.visible = this.payload.administratorView();
+            this.ownerQueryField.setVisible(this.payload.administratorView());
             this.ownerQueryField.setX(ownerQueryX());
             this.ownerQueryField.setY(controlsY());
             this.ownerQueryField.setWidth(ownerQueryWidth());
@@ -476,14 +476,14 @@ public final class NexusDeathNodeAdminScreen extends NexusOwnedScreen {
             this.refreshButton.setWidth(refreshWidth());
         }
         if (this.batchDisableButton != null) {
-            this.batchDisableButton.visible = this.payload.administratorView();
+            this.batchDisableButton.setVisible(this.payload.administratorView());
             this.batchDisableButton.setX(batchDisableX());
             this.batchDisableButton.setY(batchControlsY());
             this.batchDisableButton.setMessage(batchDisableButtonText());
             this.batchDisableButton.active = this.payload.administratorView() && this.payload.totalEntries() > 0;
         }
         if (this.batchPurgeButton != null) {
-            this.batchPurgeButton.visible = this.payload.administratorView();
+            this.batchPurgeButton.setVisible(this.payload.administratorView());
             this.batchPurgeButton.setX(batchPurgeX());
             this.batchPurgeButton.setY(batchControlsY());
             this.batchPurgeButton.setMessage(batchPurgeButtonText());
@@ -503,14 +503,14 @@ public final class NexusDeathNodeAdminScreen extends NexusOwnedScreen {
         }
         DeathNodeAdminPayload.Entry selected = selectedEntry();
         if (this.teleportButton != null) {
-            this.teleportButton.visible = this.payload.administratorView();
+            this.teleportButton.setVisible(this.payload.administratorView());
             this.teleportButton.setX(teleportX());
             this.teleportButton.setY(footerY());
             this.teleportButton.setWidth(TELEPORT_BUTTON_WIDTH);
             this.teleportButton.active = this.payload.administratorView() && selected != null;
         }
         if (this.disableButton != null) {
-            this.disableButton.visible = this.payload.administratorView();
+            this.disableButton.setVisible(this.payload.administratorView());
             this.disableButton.setX(disableX());
             this.disableButton.setY(footerY());
             this.disableButton.active = this.payload.administratorView()

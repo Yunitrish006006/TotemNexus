@@ -1,6 +1,6 @@
 package dev.totem.nexus.space;
 
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
@@ -77,12 +77,12 @@ public final class NexusMapBindingWitness {
      * This serializes explicit witness writers, not native async saves. There is
      * no production establishment caller or activation in this foundation step.
      */
-    static synchronized void establish(SavedDataStorage reader, Path canonical, HolderLookup.Provider registries,
+    static synchronized void establish(SavedDataStorage reader, Path canonical, HolderGetter.Provider registries,
                                        Expected expected) throws IOException {
         establish(reader, canonical, registries, expected, () -> {});
     }
 
-    static synchronized void establish(SavedDataStorage reader, Path canonical, HolderLookup.Provider registries,
+    static synchronized void establish(SavedDataStorage reader, Path canonical, HolderGetter.Provider registries,
                                        Expected expected, DurabilityObserver observer) throws IOException {
         verify(reader, canonical, registries, expected);
         forceFile(canonical);
@@ -110,7 +110,7 @@ public final class NexusMapBindingWitness {
         }
     }
 
-    private static void verify(SavedDataStorage reader, Path canonical, HolderLookup.Provider registries,
+    private static void verify(SavedDataStorage reader, Path canonical, HolderGetter.Provider registries,
                                Expected expected) throws IOException {
         var disk = NexusMapBindingStorage.readStrict(reader, NexusMapBindingSavedData.TYPE, canonical, registries);
         if (disk == null || !capture(disk).equals(expected)) throw new IOException("Nexus binding snapshot changed or missing");

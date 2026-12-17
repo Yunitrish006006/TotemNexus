@@ -343,6 +343,40 @@ public final class NexusSpaceUnitAuthority {
         }
     }
 
+    public static void refreshMapV2(ServerPlayer player, dev.totem.nexus.network.RequestNexusRefreshV2Payload request) {
+        if (!ServerPlayNetworking.canSend(player, dev.totem.nexus.network.NexusRefreshV2Payload.TYPE)) return;
+        var context = requireInterfaceContext(player, request.sourceType(), request.sourceId(), false);
+        Optional<SpaceUnitMapPayload> result = Optional.empty();
+        if (context.isPresent() && (request.targetId().equals(request.sourceId())
+                || NexusTeleportResolver.target(player, request.targetId(), context.orElseThrow()).isPresent())) {
+            if (SOURCE_TYPE_LODESTONE.equals(request.sourceType()))
+                NexusSpaceUnitStructureRefresh.refresh(player.level().getServer(), request.sourceId());
+            if (!request.targetId().equals(request.sourceId()))
+                NexusSpaceUnitStructureRefresh.refresh(player.level().getServer(), request.targetId());
+            var current = requireInterfaceContext(player, request.sourceType(), request.sourceId(), false);
+            if (current.isPresent()) {
+                synchronizeHeldVanillaMap(player, current.orElseThrow());
+                result = currentMapPayload(player);
+            }
+        }
+        ServerPlayNetworking.send(player, new dev.totem.nexus.network.NexusRefreshV2Payload(request.requestId(), result));
+    }
+
+    public static void sendTeleportRouteV2(ServerPlayer player, dev.totem.nexus.network.RequestNexusTeleportRouteV2Payload request) {
+        if (!ServerPlayNetworking.canSend(player, dev.totem.nexus.network.NexusTeleportRouteV2Payload.TYPE)) return;
+        AtomicBoolean replied = new AtomicBoolean();
+        Consumer<Optional<NexusTeleportRouteSummary>> reply = summary -> {
+            if (replied.compareAndSet(false, true)) {
+                ServerPlayNetworking.send(player, new dev.totem.nexus.network.NexusTeleportRouteV2Payload(
+                        request.requestId(), request.sourceType(), request.sourceUnitId(), request.targetUnitId(),
+                        summary.orElse(NexusTeleportRouteSummary.UNAVAILABLE)));
+            }
+        };
+        if (!queueTeleportRouteQuote(player, request.sourceType(), request.sourceUnitId(), request.targetUnitId(), reply)) {
+            reply.accept(Optional.empty());
+        }
+    }
+
     static boolean queueTeleportRouteQuote(
             ServerPlayer player,
             String sourceType,
