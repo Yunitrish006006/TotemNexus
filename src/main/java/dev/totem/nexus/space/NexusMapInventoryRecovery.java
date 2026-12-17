@@ -1,7 +1,7 @@
 package dev.totem.nexus.space;
 
 import com.mojang.datafixers.DataFixer;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.maps.MapId;
 
@@ -22,7 +22,7 @@ final class NexusMapInventoryRecovery {
 
     /** Caller holds a fresh immutable inventory and excludes external writers for the whole verification. */
     static Verified verify(Path receipts, Path blobs, UUID ticket, NexusMapMigrationInventory.Snapshot inventory,
-                           DataFixer nativeFixer, DataFixer detailFixer, HolderLookup.Provider registries,
+                           DataFixer nativeFixer, DataFixer detailFixer, HolderGetter.Provider registries,
                            BooleanSupplier alive) throws IOException {
         check(alive);
         var receipt = NexusMapInventoryReceipt.read(receipts, ticket, alive)

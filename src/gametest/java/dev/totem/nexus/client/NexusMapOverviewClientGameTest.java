@@ -91,7 +91,7 @@ public final class NexusMapOverviewClientGameTest implements FabricClientGameTes
                     throw new AssertionError("Frame did not receive extended overview");
             });
             context.waitTicks(4);context.takeScreenshot("nexus-overview-frame-extended");
-            var texture=new java.util.concurrent.atomic.AtomicReference<net.minecraft.client.renderer.texture.DynamicTexture>();
+            var texture=new java.util.concurrent.atomic.AtomicReference<NexusMapOverviewClient.OverviewTexture>();
             context.runOnClient(client->{
                 var frame=(ItemFrame)client.level.getEntity(frameId.get());
                 texture.set(NexusMapOverviewClient.textureForTest(frame.getItem(),frameId.get()));

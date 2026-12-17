@@ -138,7 +138,7 @@ public abstract class NexusSpaceUnitMaterialReferenceMixin extends Screen {
         if (this.totem$referenceButton == null) {
             return;
         }
-        this.totem$referenceButton.visible = this.showMaterials;
+        this.totem$referenceButton.setVisible(this.showMaterials);
         this.totem$referenceButton.setX(panelX() + panelWidth() - totem$PADDING - 94);
         this.totem$referenceButton.setY(panelY() + totem$HEADER_HEIGHT + 10);
         this.totem$referenceButton.setMessage(totem$referenceButtonText());

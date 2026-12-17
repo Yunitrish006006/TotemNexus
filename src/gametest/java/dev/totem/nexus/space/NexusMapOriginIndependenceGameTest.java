@@ -59,14 +59,24 @@ public final class NexusMapOriginIndependenceGameTest {
         require(helper, level.getChunkSource().getChunkNow(chunkX, chunkZ) == null,
                 "Former-origin fixture chunk started loaded");
 
-        var mapId = level.getFreeMapId();
         var nativeData = NexusMapLifecycleAuthority.exactData(
                 centerX, centerZ, (byte) 0, false, level.dimension());
         var records = level.getServer().overworld().getDataStorage()
                 .computeIfAbsent(NexusMapRecordSavedData.TYPE);
-        require(helper, records.bootstrap(mapId, nativeData).result()
-                        == NexusMapRecordSavedData.RegisterResult.INSERTED,
-                "Could not publish remote MapId fixture");
+        var legacy = NexusMapBindingSavedData.loadCanonical(level.getServer().overworld().getDataStorage());
+        net.minecraft.world.level.saveddata.maps.MapId mapId = null;
+        for (int attempt = 0; attempt < 1024; attempt++) {
+            var candidate = level.getFreeMapId();
+            if (level.getMapData(candidate) == null && records.get(candidate).isEmpty()
+                    && legacy.get(candidate).isEmpty()) {
+                mapId = candidate;
+                break;
+            }
+        }
+        require(helper, mapId != null, "Could not allocate an unused remote MapId fixture");
+        var publication = records.bootstrap(mapId, nativeData);
+        require(helper, publication.result() == NexusMapRecordSavedData.RegisterResult.INSERTED,
+                "Could not publish remote MapId fixture " + mapId + ": " + publication.result());
         level.setMapData(mapId, nativeData);
         ItemStack map = new ItemStack(Items.FILLED_MAP);
         map.set(DataComponents.MAP_ID, mapId);

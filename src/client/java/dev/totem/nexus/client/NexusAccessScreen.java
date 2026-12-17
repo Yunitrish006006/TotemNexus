@@ -95,8 +95,8 @@ public final class NexusAccessScreen extends NexusOwnedScreen {
         selected = id;
         if (minecraft != null) rebuildWidgets();
     }
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics,mouseX,mouseY,partialTick);
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) { int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
+        super.extractRenderState(graphics);
         int x = (width - 300) / 2, y = (height - 238) / 2;
         graphics.centeredText(font,title,width / 2,y + 10,0xFFFFFFFF);
         graphics.centeredText(font,Component.literal((payload.page() + 1) + " / " + payload.pages()),width / 2,y + 199,0xFFFFFFFF);

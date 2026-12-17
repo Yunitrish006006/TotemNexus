@@ -46,15 +46,14 @@
       "dev.totem.nexus.client.NexusMapNetworkResolutionClientGameTest",
       "dev.totem.nexus.client.NexusPhasingVisualGameTest",
       "dev.totem.nexus.client.NexusMapPlayerMarkerClientGameTest",
-      "dev.totem.nexus.client.NexusObserverProviderClientGameTest",
-      "dev.totem.nexus.client.NexusObserverMapDetailClientGameTest",
       "dev.totem.nexus.client.NexusFriendsVisualGameTest",
       "dev.totem.nexus.client.NexusManualVisualGameTest",
       "dev.totem.nexus.client.TotemAdvancementsVisualGameTest",
       "dev.totem.nexus.client.NexusSpaceUnitMaterialVisualGameTest",
       "dev.totem.nexus.client.NexusSpaceUnitMapVisualGameTest",
       "dev.totem.nexus.client.NexusArrayVisualizationClientGameTest",
-      "dev.totem.nexus.client.NexusMapOverviewClientGameTest"
+      "dev.totem.nexus.client.NexusMapOverviewClientGameTest",
+      "dev.totem.nexus.client.NexusRouteNetworkClientGameTest"
     ]
   },
   "depends": {

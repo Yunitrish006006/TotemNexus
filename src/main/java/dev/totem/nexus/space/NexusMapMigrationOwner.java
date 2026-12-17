@@ -1,6 +1,6 @@
 package dev.totem.nexus.space;
 
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
@@ -51,7 +51,7 @@ public final class NexusMapMigrationOwner {
     private final SavedDataStorage storage;
     private final MinecraftServer server;
     private final Path canonical;
-    private final HolderLookup.Provider registries;
+    private final HolderGetter.Provider registries;
     private final ReentrantLock io = new ReentrantLock();
     private final AtomicBoolean retrySave = new AtomicBoolean();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
@@ -66,7 +66,7 @@ public final class NexusMapMigrationOwner {
     private CompletableFuture<Void> pendingDisk = CompletableFuture.completedFuture(null);
 
     public NexusMapMigrationOwner(SavedDataStorage storage, MinecraftServer server, Path canonical,
-                                  HolderLookup.Provider registries) {
+                                  HolderGetter.Provider registries) {
         if (!server.isSameThread()) throw new IllegalStateException("Migration owner requires server thread");
         this.storage = storage; this.server = server; this.canonical = canonical; this.registries = registries;
     }

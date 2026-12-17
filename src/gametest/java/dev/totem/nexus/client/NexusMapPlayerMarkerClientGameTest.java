@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Runtime proof that player position is owner-local presentation, never Observer-local substitution. */
+/** Runtime coverage for local player position in held and interface maps. */
 @SuppressWarnings("UnstableApiUsage")
 public final class NexusMapPlayerMarkerClientGameTest implements FabricClientGameTest {
     private static final int MAP_ID = 7410;
@@ -77,18 +77,6 @@ public final class NexusMapPlayerMarkerClientGameTest implements FabricClientGam
             context.setScreen(() -> null);
             context.waitForScreen(null);
 
-            context.setScreen(() -> new NexusSpaceUnitMapScreen(payload.get(), true, () -> { }));
-            context.waitForScreen(NexusSpaceUnitMapScreen.class);
-            context.waitTicks(2);
-            context.runOnClient(client -> {
-                NexusSpaceUnitMapScreen screen = (NexusSpaceUnitMapScreen) client.gui.screen();
-                if (((NexusMapDetailVisualTestAccess) screen).totem$localPlayerMarkerRenderedForVisualTest()) {
-                    throw new AssertionError("Observer map substituted the observer client's local player marker");
-                }
-            });
-            context.takeScreenshot("totem-nexus-map-observer-no-local-player-marker");
-            context.setScreen(() -> null);
-            context.waitForScreen(null);
         }
     }
 

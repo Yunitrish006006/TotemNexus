@@ -1,0 +1,62 @@
+name: Production Runtime
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production-client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SDL_VIDEO_DRIVER: x11
+      JAVA_TOOL_OPTIONS: -Drenderpearl.vulkan.allowcpudevice=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check out pinned TotemCore
+        uses: actions/checkout@v4
+        with:
+          repository: Yunitrish006006/TotemCore
+          ref: b752da8effa78be92c6ce1d1cefef0931ad3f4d3
+          path: .lockstep/TotemCore
+          persist-credentials: false
+      - name: Install software Vulkan
+        run: sudo apt-get update -qq && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers xvfb xauth
+      - name: Build pinned Core
+        run: |
+          set -euo pipefail
+          ./.lockstep/TotemCore/gradlew -p .lockstep/TotemCore jar --init-script "$GITHUB_WORKSPACE/.github/scripts/repositories.gradle" --no-daemon
+          test "$(sed -n 's/^mod_version=//p' .lockstep/TotemCore/gradle.properties)" = 0.7.25
+          test -f .lockstep/TotemCore/build/libs/totem-core-0.7.25.jar
+      - name: Verify production map client
+        run: |
+          set -euo pipefail
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          export VK_DRIVER_FILES="${icds[0]}" VK_ICD_FILENAMES="${icds[0]}"
+          export TOTEM_PROD_CLIENT_DIR="$RUNNER_TEMP/nexus-production-client"
+          ./.lockstep/TotemCore/gradlew -p "$GITHUB_WORKSPACE" \
+            -PtotemCoreJar="$GITHUB_WORKSPACE/.lockstep/TotemCore/build/libs/totem-core-0.7.25.jar" \
+            -PnexusTestFocus=map assemble runProductionClientGameTest \
+            --init-script "$GITHUB_WORKSPACE/.github/scripts/repositories.gradle" \
+            --init-script "$GITHUB_WORKSPACE/.github/scripts/production-client.gradle" --no-daemon --stacktrace
+          compgen -G "$TOTEM_PROD_CLIENT_DIR/screenshots/*_nexus-live-page-two-en.png" > /dev/null
+          compgen -G "$TOTEM_PROD_CLIENT_DIR/screenshots/*_nexus-live-page-two-zh.png" > /dev/null
+          for screenshot in "$TOTEM_PROD_CLIENT_DIR"/screenshots/*_nexus-live-page-two-{en,zh}.png; do test -s "$screenshot"; done
+      - name: Preserve screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-production-client-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nexus-production-client/screenshots/*.png
+          if-no-files-found: warn

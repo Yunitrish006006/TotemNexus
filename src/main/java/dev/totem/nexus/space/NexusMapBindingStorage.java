@@ -1,7 +1,7 @@
 package dev.totem.nexus.space;
 
 import net.minecraft.SharedConstants;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -39,7 +39,7 @@ public final class NexusMapBindingStorage {
      * The caller must let failures escape outside vanilla readSavedData's catch.
      */
     public static <T extends SavedData> T readStrict(SavedDataStorage storage, SavedDataType<T> type,
-                                                    Path file, HolderLookup.Provider registries) {
+                                                    Path file, HolderGetter.Provider registries) {
         if (!handles(type)) throw new IllegalArgumentException("Not Nexus map persistence data");
         final boolean witnessed;
         try {

@@ -40,12 +40,12 @@ final class NexusSpaceUnitRegistrationPreviewScreen extends NexusOwnedScreen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         extractor.fill(0, 0, this.width, this.height, 0xB0000000);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         int x = (this.width - DIALOG_WIDTH) / 2;
         int y = (this.height - DIALOG_HEIGHT) / 2;
         extractor.fill(x, y, x + DIALOG_WIDTH, y + DIALOG_HEIGHT, 0xF016191D);
@@ -72,7 +72,7 @@ final class NexusSpaceUnitRegistrationPreviewScreen extends NexusOwnedScreen {
             extractor.text(this.font, line, x + 12, hintY, 0xFF93A4B5);
             hintY += 10;
         }
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        super.extractRenderState(extractor);
     }
 
     private void confirm() {

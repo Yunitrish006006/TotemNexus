@@ -92,12 +92,12 @@ final class NexusSpaceUnitFriendsScreen extends NexusOwnedScreen {
     SpaceUnitFriendsPayload observerPayload() { return payload; }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         extractor.fill(0, 0, this.width, this.height, 0xA0000000);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(), mouseY = extractor.mouseY();
         updateButtons();
         int x = panelX();
         int y = panelY();
@@ -110,7 +110,7 @@ final class NexusSpaceUnitFriendsScreen extends NexusOwnedScreen {
                 x + width - PANEL_PADDING - 88, y + 10, 0xFFB8C0C8);
 
         drawEntries(extractor, mouseX, mouseY);
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        super.extractRenderState(extractor);
     }
 
     @Override

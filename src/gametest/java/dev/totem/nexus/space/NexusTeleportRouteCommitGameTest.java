@@ -135,14 +135,27 @@ public final class NexusTeleportRouteCommitGameTest {
         helper.succeed();
     }
 
-    @GameTest(maxTicks = 1000)
+    // Quotes capture a revision of the shared server registry. Run this live
+    // flow separately from fixtures that mutate that same registry.
+    @GameTest(maxTicks = 1000, environment = "totem-nexus-gametest:live_route_commit")
     public void liveAuthorityRejectsStaleThenRequotesAndCommits(GameTestHelper helper) {
         LiveFixture fixture = liveFixture(helper, "live-flow");
+        FixtureTargetPin targetPin;
+        try {
+            targetPin = new FixtureTargetPin(helper.getLevel(), fixture.target());
+        } catch (RuntimeException failure) {
+            cleanupLiveFixture(fixture, fixture.player().getUUID(), null);
+            throw failure;
+        }
+        watchLiveFixture(helper, fixture, targetPin);
         AtomicReference<Optional<NexusTeleportRouteSummary>> quoted = new AtomicReference<>();
         AtomicBoolean sawActiveSession = new AtomicBoolean();
         AtomicReference<BlockPos> movedSource = new AtomicReference<>();
 
         helper.startSequence()
+                .thenWaitUntil(() -> {
+                    if (!targetPin.ready()) throw helper.assertionException("Waiting for pinned 3×3 target chunks");
+                })
                 .thenExecuteAfter(2, () -> checkGameTest(helper,
                         NexusSpaceUnitAuthority.queueTeleportRouteQuote(
                                 fixture.player(), NexusSpaceUnitAuthority.SOURCE_TYPE_PLAYER,
@@ -207,20 +220,19 @@ public final class NexusTeleportRouteCommitGameTest {
                 .thenExecute(() -> {
                     NexusTeleportRouteSummary quote = quoted.get().orElseThrow();
                     BlockPos landed = fixture.player().blockPosition();
-                    checkGameTest(helper,
-                            fixture.player().level() == helper.getLevel()
-                                    && !landed.equals(movedSource.get())
-                                    && Math.abs(landed.getX() - fixture.target().getX()) <= quote.worstHorizontalDeviation()
-                                    && Math.abs(landed.getZ() - fixture.target().getZ()) <= quote.worstHorizontalDeviation()
-                                    && Math.abs(landed.getY() - fixture.target().above().getY()) <= 4,
-                            "Live accepted route did not reach its destination: landed=" + landed
-                                    + ", source=" + movedSource.get()
-                                    + ", target=" + fixture.target()
-                                    + ", deviation=" + quote.worstHorizontalDeviation()
-                                    + ", reserved=" + NexusSpaceUnitAuthority.hasRouteReservation(
-                                            fixture.player().getUUID())
-                                    + ", active=" + NexusSpaceUnitAuthority.hasActiveRoutedEndpointLoadOrSession(
-                                            fixture.player().getUUID()));
+                    boolean reached = fixture.player().level() == helper.getLevel()
+                            && !landed.equals(movedSource.get())
+                            && Math.abs(landed.getX() - fixture.target().getX()) <= quote.worstHorizontalDeviation()
+                            && Math.abs(landed.getZ() - fixture.target().getZ()) <= quote.worstHorizontalDeviation()
+                            && Math.abs(landed.getY() - fixture.target().above().getY()) <= 4;
+                    if (!reached) {
+                        checkGameTest(helper, false,
+                                "Live accepted route did not reach its destination: landed=" + landed
+                                        + ", source=" + movedSource.get()
+                                        + ", target=" + fixture.target()
+                                        + ", deviation=" + quote.worstHorizontalDeviation()
+                                        + ", diagnostic=" + safeLiveFixtureDiagnostic(fixture, targetPin));
+                    }
                     int nutrition = new ItemStack(Items.BREAD).get(DataComponents.FOOD).nutrition();
                     int paidBread = (quote.foodCost() + nutrition - 1) / nutrition;
                     checkGameTest(helper, fixture.player().getInventory().getItem(10).getCount() == 32 - paidBread
@@ -243,6 +255,113 @@ public final class NexusTeleportRouteCommitGameTest {
                     fixture.player().discard();
                 })
                 .thenSucceed();
+    }
+
+    private static void watchLiveFixture(GameTestHelper helper, LiveFixture fixture, FixtureTargetPin targetPin) {
+        UUID playerId = fixture.player().getUUID();
+        NexusTeleportTestMessages.watch(playerId);
+        try {
+            var field = GameTestHelper.class.getDeclaredField("testInfo");
+            field.setAccessible(true);
+            var info = (net.minecraft.gametest.framework.GameTestInfo) field.get(helper);
+            info.addListener(new net.minecraft.gametest.framework.GameTestListener() {
+                @Override public void testStructureLoaded(net.minecraft.gametest.framework.GameTestInfo ignored) { }
+                @Override public void testPassed(net.minecraft.gametest.framework.GameTestInfo ignored,
+                        net.minecraft.gametest.framework.GameTestRunner runner) { cleanup(); }
+                @Override public void testFailed(net.minecraft.gametest.framework.GameTestInfo ignored,
+                        net.minecraft.gametest.framework.GameTestRunner runner) {
+                    try { System.err.println("Live route fixture failure: " + safeLiveFixtureDiagnostic(fixture, targetPin)); }
+                    catch (Throwable ignoredDiagnosticFailure) { }
+                    finally { cleanup(); }
+                }
+                @Override public void testAddedForRerun(net.minecraft.gametest.framework.GameTestInfo previous,
+                        net.minecraft.gametest.framework.GameTestInfo next,
+                        net.minecraft.gametest.framework.GameTestRunner runner) { }
+                private void cleanup() {
+                    cleanupLiveFixture(fixture, playerId, targetPin);
+                }
+            });
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            cleanupLiveFixture(fixture, playerId, targetPin);
+            throw new AssertionError("Cannot register live route diagnostic cleanup", failure);
+        }
+    }
+
+    private static void cleanupLiveFixture(LiveFixture fixture, UUID playerId, FixtureTargetPin targetPin) {
+        try { if (targetPin != null) targetPin.close(); } catch (Throwable ignored) { }
+        try { NexusTeleportTestMessages.clear(playerId); } catch (Throwable ignored) { }
+        try { NexusSpaceUnitAuthority.clearInterfaceContext(playerId); } catch (Throwable ignored) { }
+        try { fixture.player().discard(); } catch (Throwable ignored) { }
+    }
+
+    /** A test-owned ticket, distinct from the production route ticket. */
+    private static final class FixtureTargetPin implements AutoCloseable {
+        private final net.minecraft.server.level.TicketType type = new net.minecraft.server.level.TicketType(
+                0, net.minecraft.server.level.TicketType.FLAG_LOADING | net.minecraft.server.level.TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
+        private final ServerLevel level;
+        private final ChunkPos chunk;
+        private final java.util.concurrent.CompletableFuture<?> loaded;
+        private boolean closed;
+
+        FixtureTargetPin(ServerLevel level, BlockPos target) {
+            this.level = level;
+            this.chunk = ChunkPos.containing(target);
+            try {
+                this.loaded = level.getChunkSource().addTicketAndLoadWithRadius(type, chunk, 1);
+            } catch (RuntimeException failure) {
+                try { level.getChunkSource().removeTicketWithRadius(type, chunk, 1); }
+                catch (Throwable ignored) { }
+                throw failure;
+            }
+        }
+
+        boolean ready() {
+            if (closed || !loaded.isDone() || loaded.isCompletedExceptionally()) return false;
+            for (int x = chunk.x() - 1; x <= chunk.x() + 1; x++)
+                for (int z = chunk.z() - 1; z <= chunk.z() + 1; z++)
+                    if (level.getChunkSource().getChunkNow(x, z) == null) return false;
+            return true;
+        }
+
+        String diagnostic() {
+            int loadedMask = 0, bit = 0;
+            for (int x = chunk.x() - 1; x <= chunk.x() + 1; x++)
+                for (int z = chunk.z() - 1; z <= chunk.z() + 1; z++, bit++)
+                    if (level.getChunkSource().getChunkNow(x, z) != null) loadedMask |= 1 << bit;
+            return "pinClosed=" + closed + ", futureDone=" + loaded.isDone()
+                    + ", futureException=" + loaded.isCompletedExceptionally() + ", loadedMask=" + loadedMask;
+        }
+
+        @Override public void close() {
+            if (!closed) {
+                closed = true;
+                level.getChunkSource().removeTicketWithRadius(type, chunk, 1);
+            }
+        }
+    }
+
+    private static String safeLiveFixtureDiagnostic(LiveFixture fixture, FixtureTargetPin targetPin) {
+        try { return liveFixtureDiagnostic(fixture) + ", " + targetPin.diagnostic(); }
+        catch (Throwable failure) { return "unavailable (" + failure.getClass().getSimpleName() + ")"; }
+    }
+
+    private static String liveFixtureDiagnostic(LiveFixture fixture) {
+        var player = fixture.player();
+        var level = (ServerLevel) player.level();
+        BlockPos target = fixture.target();
+        var chunk = level.getChunkSource().getChunkNow(target.getX() >> 4, target.getZ() >> 4);
+        String blocks = chunk == null ? "unloaded" : chunk.getBlockState(target) + " / "
+                + chunk.getBlockState(target.above()) + " / " + chunk.getBlockState(target.above(2));
+        return "messages=" + NexusTeleportTestMessages.messages(player.getUUID())
+                + ", reserved=" + NexusSpaceUnitAuthority.hasRouteReservation(player.getUUID())
+                + ", active=" + NexusSpaceUnitAuthority.hasActiveRoutedEndpointLoadOrSession(player.getUUID())
+                + ", alive=" + player.isAlive() + ", position=" + player.blockPosition()
+                + ", targetChunkLoaded=" + (chunk != null) + ", targetBlocks=" + blocks
+                + ", exactAnchorSafe=" + (chunk != null && NexusSafeLanding.isSafeLoaded(level, target.above()))
+                + ", food=" + player.getFoodData().getFoodLevel()
+                + ", saturation=" + player.getFoodData().getSaturationLevel()
+                + ", bread=" + player.getInventory().getItem(10).getCount()
+                + ", amethyst=" + player.getInventory().getItem(11).getCount();
     }
 
     private static void requireQuote(

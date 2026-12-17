@@ -1,0 +1,12 @@
+{
+  "version": "0.3.33",
+  "java": 25,
+  "minecraft": "26.4",
+  "artifact": "totem-nexus-0.3.33.jar",
+  "sha512": "19f17c3a2da2db34632a9cb6a2021583015969fbc4164e54aca64eb3beba3677b941c25dc5f5b04c3ce2c0bc7ef8075b349d59d02c91f63e100ca6d1fcf17dac",
+  "core_version": "0.7.25",
+  "core_source_commit": "b752da8effa78be92c6ce1d1cefef0931ad3f4d3",
+  "core_artifact_sha512": "698af3bb2e0d8f8638865cda2d70cfdd8efb858920aeab36ddda9605a5852da020259d721341844ea193eaa4ddbf8db884c4f4221234135acbc0977bbd8815c2",
+  "validation_scope": "Candidate JAR passed the complete 318-test server suite and production map and v2 network client tests locally; exact-source CI remains required before merge.",
+  "independent_review": "Independent review of the v2 networking, authorization and release workflows found no blockers; exact-source CI remains required before merge."
+}

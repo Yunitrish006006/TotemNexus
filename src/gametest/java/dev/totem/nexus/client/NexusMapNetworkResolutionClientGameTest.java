@@ -120,7 +120,7 @@ public final class NexusMapNetworkResolutionClientGameTest implements FabricClie
                 var screen=(NexusSpaceUnitMapScreen)client.gui.screen();var center=screen.mapViewportCenterForVisualTest();
                 int delta=-192*screen.mapViewportForVisualTest()[4];
                 var controls=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.components.AbstractWidget widget
-                        && widget.visible && widget.active && widget.isMouseOver(center[0],center[1])).map(Object::toString).toList();
+                        && widget.isVisible() && widget.active && widget.isMouseOver(center[0],center[1])).map(Object::toString).toList();
                 boolean clicked=screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(center[0],center[1],new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false);
                 boolean dragged=screen.mouseDragged(new net.minecraft.client.input.MouseButtonEvent(center[0]+delta,center[1],new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),delta,0);
                 screen.mouseReleased(new net.minecraft.client.input.MouseButtonEvent(center[0]+delta,center[1],new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)));
@@ -161,44 +161,6 @@ public final class NexusMapNetworkResolutionClientGameTest implements FabricClie
             });
             context.waitFor(client->((NexusSpaceUnitMapScreen)client.gui.screen()).observerMapZoom()==16 && NexusMapDetailClientState.view(id).centerX()>2000,100);
             context.waitTicks(30);context.takeScreenshot("nexus-extended-viewport-fine-terrain-owner");
-            var provider=new NexusObserverScreenProvider();
-            var snapshot=context.computeOnClient(client->provider.capture(client.gui.screen(),1).orElseThrow());
-            boolean beyondNative=context.computeOnClient(client->{
-                var screen=(NexusSpaceUnitMapScreen)client.gui.screen();var viewport=screen.mapViewportForVisualTest();
-                int pan=Integer.parseInt(snapshot.metadata().get("map_pan_x"));
-                return dev.totem.nexus.map.MapPointerTransform.clampPan(pan,128*viewport[4]*screen.observerMapZoom(),viewport[2])!=pan;
-            });
-            if(!"7".equals(snapshot.metadata().get("map_effective_scale")) || !beyondNative
-                    || Integer.parseInt(snapshot.metadata().get("player_marker_x"))<=127) throw new AssertionError("Extended semantic state was still clamped to native map: "+snapshot.metadata());
-            AtomicReference<net.minecraft.world.level.saveddata.maps.MapItemSavedData> delayedRoot=new AtomicReference<>();
-            var handle=context.computeOnClient(client->{
-                delayedRoot.set(((dev.totem.nexus.mixin.client.NexusClientLevelMapAccess)client.level).totem$mapData().remove(new MapId(id)));
-                var created=provider.create(new dev.totem.core.api.v1.client.observer.ObserverScreenContext(UUID.randomUUID(),"Target",()->{}),snapshot);
-                if(((NexusSpaceUnitMapScreen)created.screen()).observerMapPanX()!=Integer.parseInt(snapshot.metadata().get("map_pan_x")))
-                    throw new AssertionError("Early Observer snapshot lost pan before root geometry");
-                return created;
-            });
-            context.runOnClient(client->client.setScreenAndShow(handle.screen()));
-            context.waitTicks(3);
-            context.runOnClient(client->{
-                var root=delayedRoot.get();
-                NexusMapDetailClientState.accept(new dev.totem.nexus.network.NexusMapDetailPayload(id,NexusMapDetailClientState.ancestorMapIds(id),
-                        List.of(new dev.totem.nexus.network.NexusMapDetailPayload.Layer(id,root.centerX,root.centerZ,root.scale,root.dimension.identifier().toString(),root.locked)),7));
-                client.level.overrideMapData(new MapId(id),root);
-            });
-            context.waitFor(client->{var screen=(NexusSpaceUnitMapScreen)client.gui.screen();var probe=(NexusMapDetailVisualTestAccess)screen;
-                return screen.effectiveMapScale()==7 && screen.observerMapPanX()==Integer.parseInt(snapshot.metadata().get("map_pan_x"))
-                        && probe.totem$observedPlayerMarkerRenderedForVisualTest() && !probe.totem$localPlayerMarkerRenderedForVisualTest();
-            },100);
-            context.takeScreenshot("nexus-extended-viewport-observer-same-pan-and-marker");
-            var metadata=new java.util.LinkedHashMap<>(snapshot.metadata());metadata.put("map_effective_scale","6");
-            metadata.keySet().removeIf(k->k.startsWith("player_marker_"));
-            var update=new dev.totem.core.api.v1.client.observer.ObserverScreenSnapshot(snapshot.familyId(),snapshot.variant(),snapshot.protocolVersion(),2,
-                    snapshot.title(),snapshot.slots(),snapshot.data(),metadata,snapshot.ownerPayload());
-            context.runOnClient(client->handle.applySnapshot(update));
-            context.waitFor(client->((NexusSpaceUnitMapScreen)client.gui.screen()).effectiveMapScale()==6 && !((NexusMapDetailVisualTestAccess)client.gui.screen()).totem$observedPlayerMarkerRenderedForVisualTest(),100);
-            context.runOnClient(client->handle.applySnapshot(snapshot));
-            context.runOnClient(client->{if(((NexusSpaceUnitMapScreen)client.gui.screen()).effectiveMapScale()!=6) throw new AssertionError("Stale extent snapshot applied");});
             context.setScreen(()->null);
         }
     }

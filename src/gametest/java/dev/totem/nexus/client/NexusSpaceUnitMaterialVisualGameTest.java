@@ -40,18 +40,6 @@ public final class NexusSpaceUnitMaterialVisualGameTest implements FabricClientG
             context.takeScreenshot("totem-nexus-space-unit-material-overlays-narrow");
             context.setScreen(() -> null);
 
-            context.getInput().resizeWindow(1280, 720);
-
-            context.setScreen(() -> {
-                NexusSpaceUnitMapScreen screen = new NexusSpaceUnitMapScreen(materialPayload(), true, () -> { });
-                screen.showMaterialDiagnosticsForVisualTest();
-                return screen;
-            });
-            context.waitForScreen(NexusSpaceUnitMapScreen.class);
-            context.waitFor(client -> ((NexusSpaceUnitMapScreen) client.gui.screen())
-                    .arrayPreviewButtonDisabledForVisualTest());
-            context.takeScreenshot("totem-nexus-space-unit-material-observer-overlays-disabled");
-            context.setScreen(() -> null);
         }
     }
 

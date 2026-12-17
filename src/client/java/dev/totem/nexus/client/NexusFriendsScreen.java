@@ -26,9 +26,9 @@ final class NexusFriendsScreen extends NexusOwnedScreen {
     @Override public void removed(){super.removed();if(CURRENT==this)CURRENT=null;}
     void apply(SpaceUnitFriendsPayload next){payload=next;if(selected==null||entries().stream().noneMatch(e->e.id().equals(selected)))selected=entries().isEmpty()?null:entries().getFirst().id();buttons();}
     SpaceUnitFriendsPayload observerPayload(){return payload;}
-    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float tick){g.fill(0,0,width,height,0xA0000000);}
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick){buttons();int x=(width-330)/2,y=(height-238)/2;g.fill(x,y,x+330,y+238,0xF016191D);g.outline(x,y,330,238,0xFF657383);g.text(font,title,x+12,y+10,0xFFFFFFFF);
-        int row=y+42;for(SpaceUnitFriendsPayload.Entry e:entries()){int color=e.id().equals(selected)?0xFF33495D:0xFF202830;g.fill(x+12,row,x+318,row+24,color);g.text(font,Component.literal(e.name()+"  ["+e.status()+"]"+(e.online()?" ●":"")),x+18,row+8,0xFFE0E6EC);row+=28;if(row>y+198)break;}super.extractRenderState(g,mx,my,tick);}
+    @Override public void extractBackground(GuiGraphicsExtractor g) { int mx = g.mouseX(), my = g.mouseY(); g.fill(0,0,width,height,0xA0000000);}
+    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(), my = g.mouseY(); buttons();int x=(width-330)/2,y=(height-238)/2;g.fill(x,y,x+330,y+238,0xF016191D);g.outline(x,y,330,238,0xFF657383);g.text(font,title,x+12,y+10,0xFFFFFFFF);
+        int row=y+42;for(SpaceUnitFriendsPayload.Entry e:entries()){int color=e.id().equals(selected)?0xFF33495D:0xFF202830;g.fill(x+12,row,x+318,row+24,color);g.text(font,Component.literal(e.name()+"  ["+e.status()+"]"+(e.online()?" ●":"")),x+18,row+8,0xFFE0E6EC);row+=28;if(row>y+198)break;}super.extractRenderState(g);}
     @Override public boolean mouseClicked(MouseButtonEvent event,boolean doubleClick){if(observerReadOnly())return true;int y=(height-238)/2+42;for(SpaceUnitFriendsPayload.Entry e:entries()){if(event.y()>=y&&event.y()<y+24){selected=e.id();buttons();return true;}y+=28;}return super.mouseClicked(event,doubleClick);}
     private List<SpaceUnitFriendsPayload.Entry> entries(){return payload==null?List.of():payload.entries();}
     private void buttons(){if(remove!=null)remove.active=selected!=null&&entries().stream().anyMatch(e->e.id().equals(selected)&&e.status().equals("friend"));}
