@@ -22,8 +22,9 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class NexusMapNetworkResolutionClientGameTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         try(var world=context.worldBuilder().create()) {
-            world.getConnection().waitForChunksRender();
+            world.getServer().runOnServer(dev.totem.nexus.space.NexusRouteNetworkFixture::protectPlayer);
             world.getServer().runCommand("gamemode creative @a");
+            world.getConnection().waitForChunksRender();
             AtomicReference<SpaceUnitMapPayload> payload=new AtomicReference<>();
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();var level=player.level();
@@ -87,6 +88,8 @@ public final class NexusMapNetworkResolutionClientGameTest implements FabricClie
     }
     private static void extendedViewport(ClientGameTestContext context) {
         try(var world=context.worldBuilder().create()) {
+            world.getServer().runOnServer(dev.totem.nexus.space.NexusRouteNetworkFixture::protectPlayer);
+            world.getServer().runCommand("gamemode creative @a");
             world.getConnection().waitForChunksRender();
             AtomicReference<SpaceUnitMapPayload> payload=new AtomicReference<>();
             world.getServer().runOnServer(server->{
@@ -109,11 +112,15 @@ public final class NexusMapNetworkResolutionClientGameTest implements FabricClie
                 }
                 for(int z=0;z<128;z++) for(int x=3072;x<3200;x++) store.record(level,id.id(),x,z,MapColor.SAND.getPackedId(MapColor.Brightness.NORMAL));
                 var stack=new ItemStack(Items.FILLED_MAP);stack.set(DataComponents.MAP_ID,id);
-                player.setItemInHand(InteractionHand.MAIN_HAND,stack);player.setNoGravity(true);player.setPos(3136,70,64);
+                player.setItemInHand(InteractionHand.MAIN_HAND,stack);player.teleportTo(3136,70,64);
                 payload.set(new SpaceUnitMapPayload(unit,"lodestone","Extended viewport",level.dimension().identifier().toString(),64,64,64,TeleportInterfaceType.FILLED_MAP,id.id(),List.of()));
             });
             int id=payload.get().mapId();
-            context.waitFor(client->client.level.getMapData(new MapId(id))!=null && NexusMapDetailClientState.effectiveScale(id,4)==7,600);
+            context.waitFor(client->client.player != null && client.player.isAlive()
+                    && client.player.distanceToSqr(3136,70,64) < 4
+                    && client.player.getMainHandItem().is(Items.FILLED_MAP)
+                    && new MapId(id).equals(client.player.getMainHandItem().get(DataComponents.MAP_ID))
+                    && client.level.getMapData(new MapId(id))!=null && NexusMapDetailClientState.effectiveScale(id,4)==7,600);
             context.setScreen(()->new NexusSpaceUnitMapScreen(payload.get()));context.waitForScreen(NexusSpaceUnitMapScreen.class);
             context.takeScreenshot("nexus-extended-viewport-before-drag");
             context.runOnClient(client->{
