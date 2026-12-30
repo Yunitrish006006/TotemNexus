@@ -5,7 +5,7 @@
 - 地圖、傳送與成員管理支援 Minecraft 26.4，最低需求為 TotemCore 0.7.25。
 - Updated maps, teleportation and access management for Minecraft 26.4 with TotemCore 0.7.25.
 
-用戶端與伺服器請使用 Minecraft 26.4、Java 25 以上、Fabric Loader 0.20.1 以上，以及對應 26.4 的 [Fabric API](https://modrinth.com/mod/fabric-api)。建議搭配 [TotemCore 0.7.25](https://github.com/Yunitrish006006/TotemCore/releases/tag/v0.7.25)，相容範圍為 `>=0.7.25 <0.8.0`。將模組 JAR 放進 `mods`，升級時請移除同模組的舊檔。
+用戶端與伺服器請使用 Minecraft 26.4、Java 25 以上、Fabric Loader 0.20.1 以上，以及對應 26.4 的 [Fabric API](https://modrinth.com/mod/fabric-api)。需安裝 TotemCore，建議使用 [0.7.25](https://github.com/Yunitrish006006/TotemCore/releases/tag/v0.7.25)，相容範圍為 `>=0.7.25 <0.8.0`。將模組 JAR 放進 `mods`，升級時請移除同模組的舊檔。
 
 [本版詳細說明](.github/staging/modrinth-changelog-0.3.33.md)
 
