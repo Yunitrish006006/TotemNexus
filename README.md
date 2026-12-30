@@ -1,17 +1,21 @@
 # TotemNexus
 
+**0.3.33 · Minecraft 26.4** · [GitHub Releases](https://github.com/Yunitrish006006/TotemNexus/releases) · [更新紀錄](CHANGELOG.md)
+
 TotemNexus 是 Totem 系列的 Space Unit、好友、地圖、安全傳送、死亡節點
 與分散出生點模組。所有座標、權限、成本與安全落點都由 Server 重新
 驗證，Client 只顯示經過篩選的資訊。
 
-目前開發版本為 **0.3.33**，需要 TotemCore **0.7.25 以上、0.8.0 以下**。
+目前版本為 **0.3.33**，需要 TotemCore **0.7.25 以上、低於 0.8.0**。
 
 ## 安裝
+
+升級時請移除舊版，將 `totem-nexus-0.3.33.jar` 與下列相依模組放進 `mods`。
 
 Client 與 Server 都放入：
 
 1. Fabric API `0.169.4+26.4`
-2. TotemCore `>=0.7.25 <0.8.0`
+2. [TotemCore](https://github.com/Yunitrish006006/TotemCore/releases/tag/v0.7.25) `>=0.7.25 <0.8.0`
 3. TotemNexus `0.3.33`
 
 | 項目 | 需求 |
@@ -25,7 +29,7 @@ Client 與 Server 都放入：
 Nexus standalone 不要求舊整合包、Remnant 或 Discord Bridge。舊整合 JAR
 不應再與獨立 TotemNexus 並用。
 
-## 0.3.23 目前行為
+## 地圖與成員權限
 
 - 管理員／允許玩家可從曾進入世界的玩家中搜尋與選擇，支援離線授權與移除。名單、搜尋及持久化由 Core 共用玩家目錄提供。
 - 選擇畫面顯示在線狀態及 UUID 識別；Observer 使用同一正式畫面的唯讀投影，不傳送搜尋輸入。
@@ -36,7 +40,7 @@ Nexus standalone 不要求舊整合包、Remnant 或 Discord Bridge。舊整合 
 
 ## 近距離救援與隨身傳送
 
-需要 TotemCore 0.7.19 以上；Nexus 0.3.19 與 Remnant 0.2.24 共同提供移動背包追蹤。
+搭配支援 Minecraft 26.4 的 TotemRemnant，可追蹤移動中的死亡背包。兩端均需安裝符合上方版本範圍的 TotemCore。
 
 - 羅盤、回生羅盤與 Nexus 地圖點擊磁石時以該磁石為來源；直接使用而未點擊磁石時，以玩家當前位置為來源。陣外穩定度較低；實際建成的傳送陣提供加成。
 - 死亡落點跟隨背包目前位置，優先相距 2～4 格，最多水平 6 格、垂直 3 格，並驗證短途可步行抵達。沒有安全落點就取消且不扣費。
